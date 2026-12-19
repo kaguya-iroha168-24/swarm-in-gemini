@@ -1,0 +1,44 @@
+{
+  "channels": [
+    {
+      "name": "backend",
+      "topic": "API and parser refactor"
+    },
+    {
+      "name": "qa",
+      "topic": "Independent verification and test suites"
+    }
+  ],
+  "workers": [
+    {
+      "name": "architect",
+      "channels": ["backend"],
+      "workspace": "inherit",
+      "priority": "high",
+      "reasoning": "high",
+      "brief": "Inspect the codebase and write the shared interface contract into set_kv (`api_contract`). Post @builders [done] when the contract is ready."
+    },
+    {
+      "name": "builders",
+      "channels": ["backend"],
+      "workspace": "share",
+      "priority": "normal",
+      "reasoning": "medium",
+      "depends_on": ["architect"],
+      "tasks": [
+        "Implement module A according to api_contract and run unit tests.",
+        "Implement module B according to api_contract and run unit tests."
+      ],
+      "brief": "Follow the contract in Shared Blackboard (`api_contract`). Post @verifier [done] with your diff summary and test output when done."
+    },
+    {
+      "name": "verifier",
+      "channels": ["backend", "qa"],
+      "workspace": "inherit",
+      "priority": "high",
+      "reasoning": "high",
+      "depends_on": ["builders"],
+      "brief": "Review every builder's changes, run the full test suite, and check edge cases. Post @builders with exact issues if anything fails, or @coordinator [done] when clean."
+    }
+  ]
+}
