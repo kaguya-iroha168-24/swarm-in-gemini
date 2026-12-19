@@ -62,6 +62,13 @@ It is not just code. Investigations, research, builds/tests, syncs, uploads, and
    SWARM add --name verifier --depends-on parser --model flash \
      --brief "Verify @parser's work (#seq), check diff and run tests. Post @parser with any issues, or @coordinator [done] when clean."
    ```
+   - **Built-in 1-command presets (`preset list` / `preset apply`)**: launch proven topologies (`refactor`, `security-audit`, `fullstack`, `deep-research`, `docs`) in one call:
+     ```bash
+     SWARM preset apply --name security-audit --goal "Audit auth and billing modules"
+     ```
+   - **Hard file-ownership (`--owns a.py,src/dir/` & `claim`)**: rejects overlapping file claims across live workers at dispatch time AND enforces scope during `land` (blocking out-of-scope edits unless `--allow-out-of-scope`).
+   - **Executable `[done]` postconditions (`--expect-files`, `--check-cmd`)**: `collect` verifies expected files exist (non-empty) and `--check-cmd` exits `0` before accepting `[done]`; failures automatically inject stderr/stdout into the next attempt and escalate reasoning (`low` -> `medium` -> `high` -> `xhigh`).
+   - **Interactive HTML Swarm Pane (`dashboard --html`)**: generates standalone zero-dependency `OVERVIEW.html` with SVG DAG graph, worker cards, filterable board, SHA-256 audit badge, and Screenshot Timeline.
    - **Atomic 1-call setup (`batch-add`)**: spawn channels (including `"blind": true`) and a full DAG roster in one call. DFS cycle detection automatically rejects circular `--depends-on` graphs before touching disk.
    - **Numbered groups / sharded pools**: pass `--n K` or `--tasks "slice 1" "slice 2" ...` to spawn `<name>-1`..`<name>-<k>`.
    - **DAG dependencies (`--depends-on a,b`)**: downstream workers stay blocked until every upstream worker/group posts `[done]`.
@@ -140,6 +147,7 @@ Role/Parent: {{role_line}}
 Pinned Model: {{model_name}}
 Reasoning Level: {{reasoning_level}}
 Lease ID: {{lease_id}}
+Owned Files (--owns): {{owns_line}}
 Subscribed Channels: {{channels_line}}
 Default Post Channel: {{default_channel}}
 Wake Mode: {{wake_mode}}
@@ -148,6 +156,10 @@ Working Directory: {{working_dir}}
 Scratch Directory: {{scratch_dir}}
 {{fork_block}}
 === END ASSIGNMENT METADATA ===
+
+=== TURN & RETRY CONTEXT ===
+{{retry_block}}
+=== END RETRY CONTEXT ===
 
 === REASONING PROTOCOL ===
 {{reasoning_block}}

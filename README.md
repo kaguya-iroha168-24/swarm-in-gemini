@@ -31,6 +31,12 @@ Every state mutation runs inside a cross-OS exclusive `state_lock()` (`fcntl.flo
 ### Reasoning Depth Control (`@swarm-in-gemini low|medium|high|xhigh|auto`)
 Tag your prompt with `@swarm-in-gemini high` or `@swarm-in-gemini xhigh` (or pin per-worker with `--reasoning`) to control reasoning depth across the entire swarm or individual specialists. `auto` mode assigns `high` to high-priority architects and verifiers, `low` to fast scanners, and `medium` to standard builders. Hot-switch models or reasoning mid-run without killing workers, or probe installed CLIs via `models --discover`.
 
+### Built-In Presets, Hard File Ownership (`--owns`), Executable `[done]` Postconditions, and Interactive HTML Swarm Pane
+- **1-Command Swarm Presets (`preset list` / `preset apply`)**: Launch battle-tested topologies (`refactor`, `security-audit`, `fullstack`, `deep-research`, `docs`) directly from Gemini chat in a single command.
+- **Hard File Ownership (`--owns` / `claim`)**: Rejects overlapping file/directory claims across live workers before dispatch AND enforces scope during `land` / `land-queue` so no worker can silently modify files outside its assigned ownership.
+- **Executable `[done]` Postconditions & Auto-Escalation (`--expect-files`, `--check-cmd`)**: `collect` verifies expected files exist (non-empty) and `--check-cmd` exits `0` before accepting `[done]`. On failure or `recover`, error context is injected directly into `attempt=2` and reasoning auto-escalates (`low` -> `medium` -> `high` -> `xhigh`).
+- **Interactive Zero-Dep HTML Swarm Pane (`dashboard --html`)**: Renders a standalone dark-mode `OVERVIEW.html` (zero CDN) featuring an SVG DAG dependency graph, worker cards, live searchable message board, SHA-256 audit verification badge, and Screenshot Timeline.
+
 ### Blind-Review Channels, Mention ACLs, Shared Blackboard, and SHA-256 Audit Ledger
 - **Blind-review channels**: Create channels with `channel create --channel audit --blind` so sibling reviewers cannot see each other's drafts until `channel reveal --channel audit`, eliminating anchoring bias.
 - **Mention ACL (`--allow-mentions`)**: Optionally restrict which peers a worker may wake on the board.
@@ -93,7 +99,9 @@ Wave-Capped Gemini Tasks (fenced lease_id + attempt-versioned inbox)
 ### Lifecycle, Locking, and Fenced Dispatch
 - `swarm.py init --title "..." [--wave 10] [--max-turns 25] [--stale-minutes 20] [--default-model default] [--default-reasoning auto] [--max-pair-exchanges 8] [--max-identical-failures 3] [--max-total-turns 100] [--max-waves 20]`
 - `swarm.py title --title "..."`
-- `swarm.py add --name <name> --brief "..." [--n K | --tasks ...] [--channels c1] [--workspace inherit|share|branch] [--fork <member|coordinator>] [--model <m>] [--reasoning auto|low|medium|high|xhigh] [--priority high|normal|low] [--depends-on a,b] [--allow-mentions a,b]`
+- `swarm.py add --name <name> --brief "..." [--n K | --tasks ...] [--channels c1] [--workspace inherit|share|branch] [--fork <member|coordinator>] [--model <m>] [--reasoning auto|low|medium|high|xhigh] [--priority high|normal|low] [--depends-on a,b] [--owns a.py,src/] [--expect-files out.txt] [--check-cmd "<cmd>"] [--allow-mentions a,b]`
+- `swarm.py claim --name <worker> --owns <paths> [--replace]`
+- `swarm.py preset list | apply --name <refactor|security-audit|fullstack|deep-research|docs> [--goal "..."]`
 - `swarm.py batch-add --file roster.json | --json '{...}'`
 - `swarm.py status`
 - `swarm.py next`
@@ -125,7 +133,7 @@ Wave-Capped Gemini Tasks (fenced lease_id + attempt-versioned inbox)
 - `swarm.py audit [--verify] [--tail 20]`
 - `swarm.py monitor [--stale-minutes N] [--post]`
 - `swarm.py plan --goal-title "..." --goal-line "..." --tasks-json '...' --threads-json '...' [--show]`
-- `swarm.py dashboard` (alias: `overview`)
+- `swarm.py dashboard [--html]` (alias: `overview` — writes `OVERVIEW.md` and optional interactive `OVERVIEW.html`)
 - `swarm.py summary`
 
 ## Repository Layout

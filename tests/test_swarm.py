@@ -453,6 +453,74 @@ def test_p2_blind_channels_and_acl() -> None:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# ---------------- Suite 7: --owns, Executable Postconditions + Auto-Escalate, Presets, and HTML Dashboard ----------------
+
+
+def test_gemini_app_power_features() -> None:
+    tmp = Path(tempfile.mkdtemp(prefix="sig_power_"))
+    try:
+        init_git_repo(tmp)
+        run(["init", "--title", "Power Features"], tmp)
+
+        # 1. Built-in preset list & apply (security-audit with blind channel!)
+        pl = run(["preset", "list"], tmp).stdout
+        assert "security-audit" in pl and "deep-research" in pl
+        pa = run(["preset", "apply", "--name", "security-audit", "--goal", "Audit auth"], tmp).stdout
+        assert "sec-auth" in pa and "lead-auditor" in pa
+        assert load_state(tmp)["channels"]["audit"]["blind"] is True
+
+        # 2. Hard file-ownership (--owns) conflict detection & scope-enforcement gate on land
+        run(["add", "--name", "owner-a", "--workspace", "share", "--owns", "src/a.py,docs/", "--brief", "owns a"], tmp)
+        # Overlapping prefix MUST fail
+        r = run(["add", "--name", "owner-b", "--workspace", "share", "--owns", "docs/guide.md", "--brief", "overlap"], tmp, expect_ok=False)
+        assert "File ownership conflict" in r.stderr
+        # Out-of-scope edit in owner-a MUST be blocked on land
+        oa_wd = Path(load_state(tmp)["roster"]["owner-a"]["working_dir"])
+        (oa_wd / "outside.py").write_text("x = 1\n", encoding="utf-8")
+        r = run(["land", "--name", "owner-a"], tmp, expect_ok=False)
+        assert "Scope-enforcement gate" in r.stderr
+
+        # 3. Executable [done] postconditions (--expect-files + --check-cmd) + auto-error injection + reasoning auto-escalate
+        run([
+            "add", "--name", "pc-worker", "--reasoning", "medium",
+            "--expect-files", "deliverable.txt",
+            "--check-cmd", f'"{sys.executable}" -c "import pathlib, sys; sys.exit(0 if pathlib.Path(\'deliverable.txt\').read_text().strip()==\'OK\' else 1)"',
+            "--brief", "Create deliverable.txt containing OK",
+        ], tmp)
+        run(["prompts", "--agents", "pc-worker"], tmp)
+        st = load_state(tmp)
+        j1 = st["jobs"]["pc-worker:t1_a1"]
+        # Worker claims [done] WITHOUT creating deliverable.txt -> postcondition fails & escalates medium -> high!
+        Path(j1["post_out"]).write_text(json.dumps({"from": "pc-worker", "lease_id": j1["lease_id"], "text": "@coordinator [done] finished"}), encoding="utf-8")
+        rc = run(["collect"], tmp)
+        assert "POSTCONDITION FAILED for pc-worker" in rc.stdout
+        st = load_state(tmp)
+        assert st["roster"]["pc-worker"]["done"] is False
+        assert st["roster"]["pc-worker"]["reasoning"] == "high"
+        assert "expect_files failed" in st["roster"]["pc-worker"]["last_error_context"]
+
+        # Re-dispatch attempt a2 -> prompt MUST include injected error & escalated HIGH reasoning!
+        run(["prompts", "--agents", "pc-worker"], tmp)
+        st = load_state(tmp)
+        j2 = st["jobs"]["pc-worker:t1_a2"]
+        p2_text = Path(j2["prompt_path"]).read_text(encoding="utf-8")
+        assert "expect_files failed" in p2_text and "Reasoning Level: high" in p2_text
+
+        # Now create deliverable.txt with OK and complete [done] -> accepted!
+        (tmp / "deliverable.txt").write_text("OK\n", encoding="utf-8")
+        Path(j2["post_out"]).write_text(json.dumps({"from": "pc-worker", "lease_id": j2["lease_id"], "text": "@coordinator [done] fixed"}), encoding="utf-8")
+        run(["collect"], tmp)
+        assert load_state(tmp)["roster"]["pc-worker"]["done"] is True
+
+        # 4. Interactive zero-dependency HTML Swarm Pane (dashboard --html -> OVERVIEW.html)
+        rd = run(["dashboard", "--html"], tmp)
+        assert "OVERVIEW.html" in rd.stdout
+        html_out = (run_dir_of(tmp) / "OVERVIEW.html").read_text(encoding="utf-8")
+        assert "<svg" in html_out and "SHA-256 VERIFIED" in html_out and "sec-auth" in html_out
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def test_all() -> None:
     test_core_leases_and_guards()
     test_p0_parallel_state_lock()
@@ -460,7 +528,8 @@ def test_all() -> None:
     test_p1_dag_cycles_and_loop_breaker()
     test_p1_land_queue_bisect_and_audit()
     test_p2_blind_channels_and_acl()
-    print("ALL 6 SWARM-IN-GEMINI (CORE + P0 + P1 + P2) END-TO-END TEST SUITES PASSED!")
+    test_gemini_app_power_features()
+    print("ALL 7 SWARM-IN-GEMINI (CORE + P0 + P1 + P2 + GEMINI APP POWER) END-TO-END TEST SUITES PASSED!")
 
 
 if __name__ == "__main__":

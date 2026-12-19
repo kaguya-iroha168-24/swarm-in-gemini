@@ -32,6 +32,7 @@ import contextlib
 import datetime as dt
 import fnmatch
 import hashlib
+import html as html_lib
 import json
 import os
 import re
@@ -72,8 +73,203 @@ GENESIS_HASH = "0" * 64
 VALID_WORKSPACES = ("inherit", "share", "branch")
 VALID_PRIORITIES = ("high", "normal", "low")
 VALID_REASONING = ("auto", "low", "medium", "high", "xhigh")
+REASONING_LADDER = ("low", "medium", "high", "xhigh")
 PRIORITY_RANK = {"high": 0, "normal": 1, "low": 2}
 RESERVED_NAMES = {"all", "coordinator"}
+
+BUILTIN_PRESETS: dict[str, dict[str, Any]] = {
+    "refactor": {
+        "description": "Architect -> parallel worktree builders -> independent verifier",
+        "channels": [
+            {"name": "code", "topic": "implementation and refactoring"},
+            {"name": "qa", "topic": "verification and test checks"},
+        ],
+        "workers": [
+            {
+                "name": "architect",
+                "channels": ["code"],
+                "workspace": "inherit",
+                "priority": "high",
+                "reasoning": "high",
+                "brief": "Inspect target files, define shared contract in set_kv (`refactor_plan`), and assign clear boundaries. Post @builders [done] when ready.",
+            },
+            {
+                "name": "builders",
+                "channels": ["code"],
+                "workspace": "share",
+                "priority": "normal",
+                "reasoning": "medium",
+                "depends_on": ["architect"],
+                "tasks": [
+                    "Execute Part 1 of refactor_plan in your worktree and run relevant tests.",
+                    "Execute Part 2 of refactor_plan in your worktree and run relevant tests.",
+                ],
+                "brief": "Follow refactor_plan in Shared Blackboard. Post @verifier [done] with diff summary and test output when done.",
+            },
+            {
+                "name": "verifier",
+                "channels": ["code", "qa"],
+                "workspace": "inherit",
+                "priority": "high",
+                "reasoning": "high",
+                "depends_on": ["builders"],
+                "brief": "Audit every builder diff, run the full test suite, and check regressions. Post @builders with exact issues or @coordinator [done] when clean.",
+            },
+        ],
+    },
+    "security-audit": {
+        "description": "3 blind-channel security specialists -> adversarial xhigh lead synthesizer",
+        "channels": [
+            {"name": "audit", "topic": "blind independent security findings", "blind": True},
+            {"name": "synthesis", "topic": "consolidated security report"},
+        ],
+        "workers": [
+            {
+                "name": "sec-auth",
+                "channels": ["audit"],
+                "workspace": "inherit",
+                "priority": "high",
+                "reasoning": "high",
+                "brief": "Audit authentication, authorization, session handling, and ACL boundaries with file:line evidence. Post @lead-auditor [done] when complete.",
+            },
+            {
+                "name": "sec-data",
+                "channels": ["audit"],
+                "workspace": "inherit",
+                "priority": "high",
+                "reasoning": "high",
+                "brief": "Audit input validation, injection risks, secrets handling, and data flow with file:line evidence. Post @lead-auditor [done] when complete.",
+            },
+            {
+                "name": "sec-deps",
+                "channels": ["audit"],
+                "workspace": "inherit",
+                "priority": "normal",
+                "reasoning": "high",
+                "brief": "Audit dependencies, build/CI scripts, file permissions, and supply-chain risks with file:line evidence. Post @lead-auditor [done] when complete.",
+            },
+            {
+                "name": "lead-auditor",
+                "channels": ["audit", "synthesis"],
+                "workspace": "inherit",
+                "priority": "high",
+                "reasoning": "xhigh",
+                "depends_on": ["sec-auth", "sec-data", "sec-deps"],
+                "brief": "After #audit is revealed, deduplicate and rank all findings by severity with concrete remediation steps. Post @coordinator [done] with the final report.",
+            },
+        ],
+    },
+    "fullstack": {
+        "description": "API contract -> parallel frontend & backend worktrees -> QA verifier",
+        "channels": [
+            {"name": "backend", "topic": "API and backend logic"},
+            {"name": "frontend", "topic": "UI components and client integration"},
+            {"name": "qa", "topic": "end-to-end verification"},
+        ],
+        "workers": [
+            {
+                "name": "api-spec",
+                "channels": ["backend", "frontend"],
+                "workspace": "inherit",
+                "priority": "high",
+                "reasoning": "high",
+                "brief": "Define the exact API schema and endpoints in set_kv (`api_contract`). Post @backend-dev @frontend-dev [done] when ready.",
+            },
+            {
+                "name": "backend-dev",
+                "channels": ["backend"],
+                "workspace": "share",
+                "priority": "normal",
+                "reasoning": "medium",
+                "depends_on": ["api-spec"],
+                "brief": "Implement the backend endpoints per api_contract and verify with tests. Post @qa-verifier [done] when ready.",
+            },
+            {
+                "name": "frontend-dev",
+                "channels": ["frontend"],
+                "workspace": "share",
+                "priority": "normal",
+                "reasoning": "medium",
+                "depends_on": ["api-spec"],
+                "brief": "Implement the frontend views and client calls per api_contract. Post @qa-verifier [done] when ready.",
+            },
+            {
+                "name": "qa-verifier",
+                "channels": ["backend", "frontend", "qa"],
+                "workspace": "inherit",
+                "priority": "high",
+                "reasoning": "high",
+                "depends_on": ["backend-dev", "frontend-dev"],
+                "brief": "Verify frontend-backend contract compatibility, run tests, and report blockers or @coordinator [done].",
+            },
+        ],
+    },
+    "deep-research": {
+        "description": "3 blind parallel researchers -> xhigh synthesis report",
+        "channels": [
+            {"name": "findings", "topic": "blind independent research", "blind": True},
+        ],
+        "workers": [
+            {
+                "name": "researcher",
+                "channels": ["findings"],
+                "workspace": "inherit",
+                "priority": "high",
+                "reasoning": "high",
+                "tasks": [
+                    "Investigate Angle 1 (architecture & core mechanics) with concrete evidence.",
+                    "Investigate Angle 2 (edge cases, risks & trade-offs) with concrete evidence.",
+                    "Investigate Angle 3 (alternatives, benchmarks & recommendations) with concrete evidence.",
+                ],
+                "brief": "Conduct independent research without guessing. Cite exact paths/sources and post @synthesizer [done].",
+            },
+            {
+                "name": "synthesizer",
+                "channels": ["findings"],
+                "workspace": "inherit",
+                "priority": "high",
+                "reasoning": "xhigh",
+                "depends_on": ["researcher"],
+                "brief": "After #findings is revealed, reconcile all perspectives, highlight conflicts/gaps, and post @coordinator [done] with a crisp final brief.",
+            },
+        ],
+    },
+    "docs": {
+        "description": "Code reader -> worktree docs writer -> link/example verifier",
+        "channels": [
+            {"name": "docs", "topic": "documentation authoring"},
+            {"name": "qa", "topic": "accuracy and link verification"},
+        ],
+        "workers": [
+            {
+                "name": "code-reader",
+                "channels": ["docs"],
+                "workspace": "inherit",
+                "priority": "high",
+                "reasoning": "medium",
+                "brief": "Inventory public APIs, CLI flags, and behavior into set_kv (`api_inventory`). Post @docs-writer [done].",
+            },
+            {
+                "name": "docs-writer",
+                "channels": ["docs"],
+                "workspace": "share",
+                "priority": "normal",
+                "reasoning": "medium",
+                "depends_on": ["code-reader"],
+                "brief": "Write/update documentation and runnable examples from api_inventory. Post @docs-verifier [done].",
+            },
+            {
+                "name": "docs-verifier",
+                "channels": ["docs", "qa"],
+                "workspace": "inherit",
+                "priority": "high",
+                "reasoning": "high",
+                "depends_on": ["docs-writer"],
+                "brief": "Verify every documented command, flag, code example, and link against the real codebase. Post @docs-writer on mismatches or @coordinator [done].",
+            },
+        ],
+    },
+}
 
 REASONING_PROTOCOLS = {
     "low": (
@@ -392,6 +588,10 @@ def ensure_state_defaults(state: dict[str, Any]) -> dict[str, Any]:
         w.setdefault("reasoning", cfg["default_reasoning"])
         w.setdefault("priority", "normal")
         w.setdefault("depends_on", [])
+        w.setdefault("owns", [])
+        w.setdefault("expect_files", [])
+        w.setdefault("check_cmd", "")
+        w.setdefault("last_error_context", "")
         w.setdefault("allow_mentions", None)
         w.setdefault("done", False)
         w.setdefault("done_seq", 0)
@@ -736,6 +936,91 @@ def cleanup_workspace(worker: dict[str, Any], state: dict[str, Any] | None = Non
         force_rmtree(p)
 
 
+def normalize_rel_path(p: str) -> str:
+    s = p.strip().replace("\\", "/")
+    while s.startswith("./"):
+        s = s[2:]
+    return s.strip("/")
+
+
+def paths_overlap(a: str, b: str) -> bool:
+    na = normalize_rel_path(a)
+    nb = normalize_rel_path(b)
+    if not na or not nb:
+        return False
+    return na == nb or nb.startswith(na + "/") or na.startswith(nb + "/")
+
+
+def path_within_owns(rel_path: str, owns: list[str]) -> bool:
+    nr = normalize_rel_path(rel_path)
+    for owned in owns:
+        no = normalize_rel_path(owned)
+        if not no:
+            continue
+        if nr == no or nr.startswith(no + "/"):
+            return True
+    return False
+
+
+def check_ownership_conflicts(state: dict[str, Any], worker_name: str, owns: list[str]) -> list[str]:
+    """Return list of conflict descriptions if any other live worker owns an overlapping path."""
+    conflicts: list[str] = []
+    if not owns:
+        return conflicts
+    for other_name, ow in state["roster"].items():
+        if other_name == worker_name or ow["state"] == "killed":
+            continue
+        for o_path in ow.get("owns") or []:
+            for new_path in owns:
+                if paths_overlap(new_path, o_path):
+                    conflicts.append(f"'{new_path}' overlaps '{o_path}' owned by '{other_name}'")
+    return conflicts
+
+
+def escalate_reasoning(state: dict[str, Any], w: dict[str, Any]) -> tuple[str, str]:
+    """Bump worker reasoning one step up (low -> medium -> high -> xhigh). Returns (old, new)."""
+    cur = resolve_reasoning(state, w)
+    idx = REASONING_LADDER.index(cur) if cur in REASONING_LADDER else 1
+    nxt = REASONING_LADDER[min(len(REASONING_LADDER) - 1, idx + 1)]
+    w["reasoning"] = nxt
+    return cur, nxt
+
+
+def run_done_postconditions(w: dict[str, Any]) -> tuple[bool, str]:
+    """Verify --expect-files (exists & non-empty) and --check-cmd (exit 0) before accepting [done]."""
+    wd = Path(w.get("working_dir") or Path.cwd())
+    expect_files = w.get("expect_files") or []
+    missing_or_empty: list[str] = []
+    for rel in expect_files:
+        fp = Path(rel) if Path(rel).is_absolute() else (wd / rel)
+        if not fp.exists() or not fp.is_file() or fp.stat().st_size == 0:
+            missing_or_empty.append(rel)
+    if missing_or_empty:
+        return False, f"expect_files failed (missing or empty): {', '.join(missing_or_empty)}"
+
+    check_cmd = str(w.get("check_cmd") or "").strip()
+    if check_cmd:
+        try:
+            proc = subprocess.run(
+                check_cmd,
+                shell=True,
+                cwd=str(wd),
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=120,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return False, f"check_cmd timed out (120s): {check_cmd}"
+        if proc.returncode != 0:
+            tail = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()[-500:]
+            return False, f"check_cmd failed (exit {proc.returncode}): {tail}"
+    return True, "Postconditions passed."
+
+
 def is_sensitive_path(rel_path: str) -> bool:
     norm = rel_path.replace("\\", "/")
     parts = [p.lower() for p in norm.split("/") if p]
@@ -795,6 +1080,8 @@ def run_preland_gates(
     check_ast: bool = False,
     allow_sensitive: bool = False,
     allow_empty: bool = False,
+    owns: list[str] | None = None,
+    allow_out_of_scope: bool = False,
     verify_cmd: str = "",
     verify_timeout: int = 300,
     parallel_gates: bool = False,
@@ -805,6 +1092,15 @@ def run_preland_gates(
         if not allow_empty:
             return False, changed, "Empty diff (unverified/empty). Pass --allow-empty to land without file changes."
         return True, changed, "Allowed empty diff."
+
+    if owns and not allow_out_of_scope:
+        out_of_scope = [f for f in changed if not path_within_owns(f, owns)]
+        if out_of_scope:
+            return (
+                False,
+                changed,
+                f"Scope-enforcement gate blocked landing: modified file(s) outside --owns ({', '.join(owns)}): {', '.join(out_of_scope)} (pass --allow-out-of-scope to override).",
+            )
 
     if not allow_sensitive:
         bad_sensitive = [f for f in changed if is_sensitive_path(f)]
@@ -1366,6 +1662,9 @@ def add_single_worker(
     reasoning: str = "",
     priority: str = "normal",
     depends_on: list[str] | None = None,
+    owns: list[str] | None = None,
+    expect_files: list[str] | None = None,
+    check_cmd: str = "",
     allow_mentions: list[str] | None = None,
 ) -> dict[str, Any]:
     validate_worker_name(name)
@@ -1381,6 +1680,12 @@ def add_single_worker(
     chosen_reasoning = (reasoning or "").strip().lower() or state["config"].get("default_reasoning", "auto")
     if chosen_reasoning not in VALID_REASONING:
         die(f"Invalid reasoning level '{chosen_reasoning}'. Choose from: {VALID_REASONING}")
+
+    norm_owns = [normalize_rel_path(p) for p in (owns or []) if normalize_rel_path(p)]
+    own_conflicts = check_ownership_conflicts(state, name, norm_owns)
+    if own_conflicts:
+        die("File ownership conflict (--owns): " + "; ".join(own_conflicts))
+    norm_expect = [p.strip() for p in (expect_files or []) if p.strip()]
 
     deps = [d.strip() for d in (depends_on or []) if d.strip()]
     if name in deps:
@@ -1427,6 +1732,10 @@ def add_single_worker(
         "model_history": [],
         "priority": priority,
         "depends_on": deps,
+        "owns": norm_owns,
+        "expect_files": norm_expect,
+        "check_cmd": (check_cmd or "").strip(),
+        "last_error_context": "",
         "allow_mentions": acl_norm,
         "done": False,
         "done_seq": 0,
@@ -1875,6 +2184,9 @@ def _spawn_workers_spec(
     reasoning: str = "",
     priority: str = "normal",
     depends_on: list[str] | None = None,
+    owns: list[str] | None = None,
+    expect_files: list[str] | None = None,
+    check_cmd: str = "",
     allow_mentions: list[str] | None = None,
     n: int = 1,
     tasks: list[str] | None = None,
@@ -1889,7 +2201,6 @@ def _spawn_workers_spec(
             validate_worker_name(wname)
             if wname in state["roster"]:
                 die(f"Member '{wname}' already exists.")
-        # Pre-check DAG cycle for group + members before creating any workspaces
         extra = {name: list(planned), **{wname: list(depends_on or []) for wname in planned}}
         cyc = detect_dag_cycle(state["roster"], state["groups"], extra_edges=extra)
         if cyc:
@@ -1898,7 +2209,8 @@ def _spawn_workers_spec(
             full_brief = f"{brief.strip()}\n\nAssigned slice: {slice_desc}".strip()
             add_single_worker(
                 run_dir, state, wname, full_brief, channels, workspace, fork_from, actor, mentions_only,
-                model=model, reasoning=reasoning, priority=priority, depends_on=depends_on, allow_mentions=allow_mentions,
+                model=model, reasoning=reasoning, priority=priority, depends_on=depends_on,
+                owns=owns, expect_files=expect_files, check_cmd=check_cmd, allow_mentions=allow_mentions,
             )
             created.append(wname)
         state["groups"][name] = list(created)
@@ -1918,14 +2230,16 @@ def _spawn_workers_spec(
         for wname in planned:
             add_single_worker(
                 run_dir, state, wname, brief, channels, workspace, fork_from, actor, mentions_only,
-                model=model, reasoning=reasoning, priority=priority, depends_on=depends_on, allow_mentions=allow_mentions,
+                model=model, reasoning=reasoning, priority=priority, depends_on=depends_on,
+                owns=owns, expect_files=expect_files, check_cmd=check_cmd, allow_mentions=allow_mentions,
             )
             created.append(wname)
         state["groups"][name] = list(created)
     else:
         add_single_worker(
             run_dir, state, name, brief, channels, workspace, fork_from, actor, mentions_only,
-            model=model, reasoning=reasoning, priority=priority, depends_on=depends_on, allow_mentions=allow_mentions,
+            model=model, reasoning=reasoning, priority=priority, depends_on=depends_on,
+            owns=owns, expect_files=expect_files, check_cmd=check_cmd, allow_mentions=allow_mentions,
         )
         created.append(name)
     return created
@@ -1937,6 +2251,8 @@ def cmd_add(args: argparse.Namespace) -> None:
         state = load_state(run_dir)
         channels = [c.strip() for c in (args.channels or "").split(",") if c.strip()]
         depends_on = [d.strip() for d in (args.depends_on or "").split(",") if d.strip()]
+        owns = [o.strip() for o in (args.owns or "").split(",") if o.strip()]
+        expect_files = [e.strip() for e in (args.expect_files or "").split(",") if e.strip()]
         allow_mentions = [a.strip() for a in args.allow_mentions.split(",") if a.strip()] if args.allow_mentions else None
         actor = args.by or "coordinator"
         if actor != "coordinator" and actor not in state["roster"]:
@@ -1949,7 +2265,8 @@ def cmd_add(args: argparse.Namespace) -> None:
             run_dir, state, args.name, args.brief, channels, args.workspace,
             args.fork or "", actor, mentions_only,
             model=args.model or "", reasoning=args.reasoning or "", priority=args.priority,
-            depends_on=depends_on, allow_mentions=allow_mentions, n=args.n, tasks=args.tasks,
+            depends_on=depends_on, owns=owns, expect_files=expect_files, check_cmd=args.check_cmd or "",
+            allow_mentions=allow_mentions, n=args.n, tasks=args.tasks,
         )
         save_state(run_dir, state)
         append_audit(run_dir, "add", actor, {"workers": created, "workspace": args.workspace, "depends_on": depends_on})
@@ -2033,6 +2350,12 @@ def cmd_batch_add(args: argparse.Namespace) -> None:
             w_acl = item.get("allow_mentions")
             if isinstance(w_acl, str):
                 w_acl = [a.strip() for a in w_acl.split(",") if a.strip()]
+            w_owns = item.get("owns") or []
+            if isinstance(w_owns, str):
+                w_owns = [o.strip() for o in w_owns.split(",") if o.strip()]
+            w_expect = item.get("expect_files") or []
+            if isinstance(w_expect, str):
+                w_expect = [e.strip() for e in w_expect.split(",") if e.strip()]
             created = _spawn_workers_spec(
                 run_dir, state,
                 name=str(item["name"]),
@@ -2046,6 +2369,9 @@ def cmd_batch_add(args: argparse.Namespace) -> None:
                 reasoning=str(item.get("reasoning") or ""),
                 priority=str(item.get("priority") or "normal"),
                 depends_on=w_deps,
+                owns=w_owns,
+                expect_files=w_expect,
+                check_cmd=str(item.get("check_cmd") or ""),
                 allow_mentions=w_acl,
                 n=int(item.get("n") or 1),
                 tasks=item.get("tasks"),
@@ -2130,6 +2456,8 @@ def cmd_land(args: argparse.Namespace) -> None:
             check_ast=args.check_ast,
             allow_sensitive=args.allow_sensitive,
             allow_empty=args.allow_empty,
+            owns=w.get("owns") or [],
+            allow_out_of_scope=args.allow_out_of_scope,
             verify_cmd=args.verify_cmd,
             verify_timeout=args.verify_timeout,
         )
@@ -2278,6 +2606,8 @@ def cmd_land_queue(args: argparse.Namespace) -> None:
                 check_ast=False,
                 allow_sensitive=args.allow_sensitive,
                 allow_empty=args.allow_empty,
+                owns=w.get("owns") or [],
+                allow_out_of_scope=args.allow_out_of_scope,
                 verify_cmd="",
             )
             if not ok_s:
@@ -2860,6 +3190,13 @@ def cmd_prompts(args: argparse.Namespace) -> None:
             fork_block = w.get("fork_summary") or "Forked Context: (fresh conversation)"
             eff_reasoning = resolve_reasoning(state, w)
             reasoning_block = REASONING_PROTOCOLS[eff_reasoning]
+            owns_line = ", ".join(w.get("owns") or []) or "(unrestricted — follow your brief)"
+            err_ctx = str(w.get("last_error_context") or "").strip()
+            retry_block = (
+                f"Attempt #{attempt} (RETRY — previous attempt failed; fix this exact issue):\n{err_ctx}"
+                if err_ctx
+                else f"Attempt #{attempt} (fresh)"
+            )
 
             rendered = render_template(
                 "worker",
@@ -2871,6 +3208,8 @@ def cmd_prompts(args: argparse.Namespace) -> None:
                     "reasoning_level": eff_reasoning,
                     "reasoning_block": reasoning_block,
                     "lease_id": lease_id,
+                    "owns_line": owns_line,
+                    "retry_block": retry_block,
                     "channels_line": ", ".join("#" + c for c in w.get("channels", ["main"])),
                     "default_channel": w.get("default_channel", "main"),
                     "wake_mode": "mentions_only" if w.get("mentions_only", True) else "all_in_channels",
@@ -3002,10 +3341,19 @@ def cmd_recover(args: argparse.Namespace) -> None:
                     "turn": int(j.get("turn", w.get("turns_run", 1))),
                     "attempt": int(j.get("attempt", 1)) + 1,
                 }
+                esc_note = ""
+                if not args.no_escalate:
+                    old_r, new_r = escalate_reasoning(state, w)
+                    if new_r != old_r:
+                        esc_note = f" [reasoning auto-escalated: {old_r}->{new_r}]"
+                w["last_error_context"] = (
+                    f"Previous job {j['id']} failed ({reason_sig}). "
+                    f"Write strictly valid JSON to the new output path with the new lease_id.{esc_note}"
+                )
                 cnt, halted = record_failure_signature(state, j["agent"], reason_sig)
                 if halted:
                     halted_notes.append(f"{j['agent']} halted after {cnt}x {reason_sig}")
-                recovered_agents.append(f"{j['agent']} (next attempt a{w['pending_retry']['attempt']})")
+                recovered_agents.append(f"{j['agent']} (next attempt a{w['pending_retry']['attempt']}{esc_note})")
 
         save_state(run_dir, state)
         append_audit(run_dir, "recover", "coordinator", {"jobs": [j["id"] for j, _ in to_recover], "halted": halted_notes})
@@ -3148,14 +3496,38 @@ def cmd_collect(args: argparse.Namespace) -> None:
                     notes.append(f"{agent} killed helper `{kname}`{' (forced)' if kforce else ''}")
                     append_audit(run_dir, "kill_helper", agent, {"helper": kname, "force": kforce, "reason": kreason})
 
-            # 5. Post worker message to board
+            # 5. Post worker message to board (enforce executable [done] postconditions first!)
             text = str(data.get("text") or "").strip()
             ch = str(data.get("channel") or (w["default_channel"] if w else "main")).strip().lstrip("#")
-            if text:
+            postcond_failed = False
+            if text and w and is_done_message(text) and (w.get("expect_files") or w.get("check_cmd")):
+                pc_ok, pc_msg = run_done_postconditions(w)
+                if not pc_ok:
+                    postcond_failed = True
+                    old_r, new_r = escalate_reasoning(state, w)
+                    esc = f" (reasoning escalated {old_r}->{new_r})" if new_r != old_r else ""
+                    w["last_error_context"] = f"Executable [done] postcondition failed: {pc_msg}{esc}"
+                    w["pending_retry"] = {"turn": int(job.get("turn", w.get("turns_run", 1))), "attempt": int(job.get("attempt", 1)) + 1}
+                    w["last_read_seq"] = int(job.get("prev_last_read_seq", 0))
+                    record_failure_signature(state, agent, f"postcondition:{pc_msg[:80]}")
+                    post_to_board(
+                        run_dir,
+                        state,
+                        "coordinator",
+                        f"@{agent} [postcondition-failed] {pc_msg}{esc}. Fix and re-submit.",
+                        channel=ch if ch in state["channels"] and not state["channels"][ch].get("archived") else "main",
+                        _internal_alert=True,
+                    )
+                    notes.append(f"POSTCONDITION FAILED for {agent}: {pc_msg}{esc}")
+                    append_audit(run_dir, "postcondition_failed", agent, {"job_id": job_id, "reason": pc_msg[:200], "reasoning": new_r})
+
+            if text and not postcond_failed:
                 if ch not in state["channels"] or state["channels"][ch].get("archived"):
                     ch = "main"
                 text = re.sub(r"(?<![a-zA-Z0-9._-])@#main\b", "@all", text)
                 entry = post_to_board(run_dir, state, agent, text, channel=ch)
+                if w:
+                    w["last_error_context"] = ""
                 notes.append(f"#{entry['seq']} [#{ch}] {agent}{' [done]' if entry['is_done'] else ''}")
 
             if w and w["state"] != "killed":
@@ -3271,6 +3643,220 @@ def cmd_plan(args: argparse.Namespace) -> None:
     print(f"Saved {plan_path}")
 
 
+def cmd_claim(args: argparse.Namespace) -> None:
+    """Attach or update hard file-ownership paths (--owns) for a live worker."""
+    run_dir = get_run_dir(args.run)
+    owns = [normalize_rel_path(o) for o in args.owns.split(",") if normalize_rel_path(o)]
+    if not owns:
+        die("--owns requires at least one path or directory prefix.")
+    with state_lock(run_dir):
+        state = load_state(run_dir)
+        w = state["roster"].get(args.name)
+        if not w or w["state"] == "killed":
+            die(f"Live worker '{args.name}' not found.")
+        conflicts = check_ownership_conflicts(state, args.name, owns)
+        if conflicts:
+            die("File ownership conflict: " + "; ".join(conflicts))
+        if args.replace:
+            w["owns"] = owns
+        else:
+            existing = w.setdefault("owns", [])
+            for p in owns:
+                if p not in existing:
+                    existing.append(p)
+        save_state(run_dir, state)
+        append_audit(run_dir, "claim", args.name, {"owns": w["owns"]})
+    print(f"Worker '{args.name}' now owns: {', '.join(w['owns'])}")
+
+
+def cmd_preset(args: argparse.Namespace) -> None:
+    """List or apply built-in 1-command swarm presets (refactor, security-audit, fullstack, deep-research, docs)."""
+    if args.op == "list":
+        print("Built-in swarm-in-gemini presets:")
+        for pname, spec in BUILTIN_PRESETS.items():
+            print(f"  - {pname:<16} | {spec['description']}")
+        return
+
+    pname = (args.name or "").strip().lower()
+    if pname not in BUILTIN_PRESETS:
+        die(f"Unknown preset '{pname}'. Choose from: {', '.join(BUILTIN_PRESETS.keys())}")
+    spec = BUILTIN_PRESETS[pname]
+    goal_suffix = f"\n\nGoal context: {args.goal.strip()}" if args.goal else ""
+    run_dir = get_run_dir(args.run)
+
+    with state_lock(run_dir):
+        state = load_state(run_dir)
+        created_channels: list[str] = []
+        for ch in spec.get("channels", []):
+            cname = ch["name"]
+            if cname not in state["channels"]:
+                is_blind = bool(ch.get("blind", False))
+                state["channels"][cname] = {
+                    "topic": ch.get("topic", ""),
+                    "creator": "coordinator",
+                    "archived": False,
+                    "blind": is_blind,
+                    "revealed": not is_blind,
+                    "created_at": now_iso(),
+                }
+                created_channels.append(f"#{cname}{'[blind]' if is_blind else ''}")
+
+        all_created: list[str] = []
+        for item in spec["workers"]:
+            created = _spawn_workers_spec(
+                run_dir,
+                state,
+                name=item["name"],
+                brief=item["brief"] + goal_suffix,
+                channels=item.get("channels", []),
+                workspace=item.get("workspace", "inherit"),
+                fork_from="",
+                actor="coordinator",
+                mentions_only=True,
+                model=item.get("model", ""),
+                reasoning=item.get("reasoning", ""),
+                priority=item.get("priority", "normal"),
+                depends_on=item.get("depends_on", []),
+                n=int(item.get("n", 1)),
+                tasks=item.get("tasks"),
+            )
+            all_created.extend(created)
+        save_state(run_dir, state)
+        append_audit(run_dir, "preset_apply", "coordinator", {"preset": pname, "channels": created_channels, "workers": all_created})
+    print(f"Applied preset '{pname}': channels={created_channels or '(existing)'} | workers={all_created}")
+
+
+def _render_html_dashboard(run_dir: Path, state: dict[str, Any], plan: dict[str, Any]) -> str:
+    """Render zero-dependency standalone dark-mode OVERVIEW.html with SVG DAG, worker cards, filterable board, and audit badge."""
+    goal = plan.get("goal", {})
+    g_title = goal.get("title") or state["title"]
+    g_line = goal.get("line") or "Active multi-agent swarm."
+    audit_ok, audit_cnt, audit_msg = verify_audit_ledger(run_dir)
+    tag, mon_msg = run_monitor_diagnosis(state)
+
+    # Build simple layered SVG DAG for roster nodes
+    nodes = list(state["roster"].values())
+    node_pos: dict[str, tuple[int, int]] = {}
+    layers: dict[int, list[dict[str, Any]]] = {}
+    for w in nodes:
+        depth = 0 if not (w.get("depends_on") or []) else 1
+        for dep in w.get("depends_on") or []:
+            if dep in state["roster"] and (state["roster"][dep].get("depends_on") or []):
+                depth = 2
+        layers.setdefault(depth, []).append(w)
+
+    svg_parts: list[str] = []
+    max_y = 90
+    for depth in sorted(layers.keys()):
+        col = layers[depth]
+        x = 30 + depth * 260
+        for idx, w in enumerate(col):
+            y = 24 + idx * 78
+            node_pos[w["name"]] = (x, y)
+            max_y = max(max_y, y + 72)
+
+    # Draw edges first
+    for w in nodes:
+        tx, ty = node_pos[w["name"]]
+        for dep in w.get("depends_on") or []:
+            dep_targets = state["groups"].get(dep, [dep])
+            for dt_name in dep_targets:
+                if dt_name in node_pos:
+                    sx, sy = node_pos[dt_name]
+                    svg_parts.append(
+                        f'<line x1="{sx + 180}" y1="{sy + 26}" x2="{tx}" y2="{ty + 26}" '
+                        f'stroke="#38bdf8" stroke-width="1.8" stroke-opacity="0.65" />'
+                    )
+
+    state_colors = {
+        "working": "#38bdf8",
+        "waiting": "#a78bfa",
+        "stopped": "#fbbf24",
+        "killed": "#64748b",
+    }
+    for w in nodes:
+        x, y = node_pos[w["name"]]
+        stroke = "#22c55e" if w.get("done") else state_colors.get(w["state"], "#94a3b8")
+        badge = "DONE" if w.get("done") else w["state"].upper()
+        svg_parts.append(
+            f'<g><rect x="{x}" y="{y}" width="180" height="52" rx="10" fill="#111827" stroke="{stroke}" stroke-width="2" />'
+            f'<text x="{x + 12}" y="{y + 22}" fill="#f8fafc" font-size="13" font-weight="600">{html_lib.escape(w["name"])}</text>'
+            f'<text x="{x + 12}" y="{y + 40}" fill="#94a3b8" font-size="11">{html_lib.escape(badge)} · {html_lib.escape(resolve_reasoning(state, w))}</text></g>'
+        )
+    svg_w = max(560, (max(layers.keys()) + 1) * 260 + 40) if layers else 560
+    dag_svg = f'<svg width="100%" viewBox="0 0 {svg_w} {max_y}" xmlns="http://www.w3.org/2000/svg">{"".join(svg_parts)}</svg>'
+
+    worker_cards = []
+    for name, w in state["roster"].items():
+        owns_str = ", ".join(w.get("owns") or []) or "unrestricted"
+        deps_str = ", ".join(w.get("depends_on") or []) or "none"
+        status_cls = "done" if w.get("done") else w["state"]
+        worker_cards.append(
+            f'<div class="card"><div class="row"><strong>{html_lib.escape(name)}</strong>'
+            f'<span class="pill {status_cls}">{html_lib.escape("DONE" if w.get("done") else w["state"])}</span></div>'
+            f'<div class="meta">model: {html_lib.escape(w.get("model","default"))} · reasoning: {html_lib.escape(resolve_reasoning(state, w))} · ws: {html_lib.escape(w.get("workspace_type","inherit"))}</div>'
+            f'<div class="meta">owns: <code>{html_lib.escape(owns_str)}</code> · deps: {html_lib.escape(deps_str)}</div></div>'
+        )
+
+    board_rows = []
+    for p in reversed(state["board"][-100:]):
+        board_rows.append(
+            f'<div class="post" data-ch="{html_lib.escape(p["channel"])}" data-text="{html_lib.escape((p["from"] + " " + p["text"]).lower())}">'
+            f'<span class="seq">#{p["seq"]}</span> <span class="ch">#{html_lib.escape(p["channel"])}</span> '
+            f'<strong>{html_lib.escape(p["from"])}</strong>: <span>{html_lib.escape(p["text"])}</span></div>'
+        )
+
+    kv_items = "".join(
+        f'<li><code>{html_lib.escape(k)}</code>: {html_lib.escape(str(v["value"]))} <em>(by {html_lib.escape(v["by"])})</em></li>'
+        for k, v in sorted(state["kv"].items())
+    ) or "<li>(empty)</li>"
+
+    shot_items = "".join(
+        f'<li><code>#{s["seq"]}</code> ({html_lib.escape(s["agent"])}): <code>{html_lib.escape(s["path"])}</code> — {html_lib.escape(s["caption"] or "")}</li>'
+        for s in state["screenshots"]
+    ) or "<li>(no screenshots yet)</li>"
+
+    audit_cls = "done" if audit_ok else "error"
+    audit_label = f"SHA-256 VERIFIED ({audit_cnt})" if audit_ok else f"AUDIT TAMPERED: {audit_msg}"
+
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>swarm-in-gemini — {html_lib.escape(g_title)}</title>
+<style>
+body{{margin:0;background:#070b14;color:#e2e8f0;font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;line-height:1.5;padding:24px}}
+.wrap{{max-width:1120px;margin:0 auto}}
+h1{{margin:0 0 4px;font-size:24px;color:#f8fafc}} .sub{{color:#94a3b8;margin:0 0 18px}}
+.badges{{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:20px}}
+.pill{{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:#1e293b;color:#cbd5e1}}
+.pill.done{{background:#052e16;color:#4ade80}} .pill.working{{background:#0c4a6e;color:#38bdf8}}
+.pill.waiting{{background:#2e1065;color:#c4b5fd}} .pill.error{{background:#450a0a;color:#f87171}}
+.panel{{background:#0f172a;border:1px solid #1e293b;border-radius:12px;padding:16px;margin-bottom:18px}}
+.grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}}
+.card{{background:#111827;border:1px solid #1f2937;border-radius:10px;padding:12px}}
+.row{{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}}
+.meta{{font-size:12px;color:#94a3b8}} code{{background:#1e293b;padding:1px 5px;border-radius:4px;color:#7dd3fc}}
+input{{background:#111827;border:1px solid #334155;color:#f8fafc;border-radius:8px;padding:7px 11px;width:280px;margin-bottom:10px}}
+.post{{padding:8px 0;border-bottom:1px solid #1e293b;font-size:13px}} .seq{{color:#38bdf8;font-weight:700}} .ch{{color:#a78bfa}}
+</style></head><body><div class="wrap">
+<h1>{html_lib.escape(g_title)}</h1><p class="sub">{html_lib.escape(g_line)}</p>
+<div class="badges">
+  <span class="pill">run: {html_lib.escape(state["run_id"])}</span>
+  <span class="pill">v{html_lib.escape(state.get("version", VERSION))}</span>
+  <span class="pill">waves: {state.get("wave_counter", 0)}</span>
+  <span class="pill">posts: #{len(state["board"])}</span>
+  <span class="pill {audit_cls}">{html_lib.escape(audit_label)}</span>
+  <span class="pill">{html_lib.escape("DONE" if state.get("done_posted") else tag)}</span>
+</div>
+<div class="panel"><h2>DAG & Roster Graph</h2>{dag_svg}</div>
+<div class="panel"><h2>Workers ({len(state["roster"])})</h2><div class="grid">{"".join(worker_cards)}</div></div>
+<div class="panel"><h2>Shared Blackboard (KV) & Screenshots</h2><ul>{kv_items}</ul><h3>Screenshot Timeline</h3><ul>{shot_items}</ul></div>
+<div class="panel"><h2>Message Board</h2><input id="q" placeholder="Filter by worker, channel, or text..." oninput="flt()"><div id="posts">{"".join(board_rows)}</div></div>
+</div><script>
+function flt(){{var q=document.getElementById('q').value.toLowerCase();document.querySelectorAll('.post').forEach(function(el){{el.style.display=(!q||el.dataset.text.includes(q)||el.dataset.ch.includes(q))?'block':'none';}});}}
+</script></body></html>
+"""
+
+
 def cmd_dashboard(args: argparse.Namespace) -> None:
     run_dir = get_run_dir(args.run)
     state = load_state(run_dir)
@@ -3346,6 +3932,10 @@ def cmd_dashboard(args: argparse.Namespace) -> None:
     overview_path.write_text(out_text, encoding="utf-8")
     print(out_text)
     print(f"[Saved live overview to {overview_path}]")
+    if args.html:
+        html_path = run_dir / "OVERVIEW.html"
+        html_path.write_text(_render_html_dashboard(run_dir, state, plan), encoding="utf-8")
+        print(f"[Saved interactive HTML Swarm Pane to {html_path}]")
 
 
 def cmd_summary(args: argparse.Namespace) -> None:
@@ -3462,9 +4052,24 @@ def build_parser() -> argparse.ArgumentParser:
     pa.add_argument("--reasoning", default="", choices=("",) + VALID_REASONING)
     pa.add_argument("--priority", default="normal", choices=VALID_PRIORITIES)
     pa.add_argument("--depends-on", default="")
+    pa.add_argument("--owns", default="", help="Comma-separated file/dir paths owned by this worker (enforced on add & land)")
+    pa.add_argument("--expect-files", default="", help="Comma-separated files that must exist and be non-empty on [done]")
+    pa.add_argument("--check-cmd", default="", help="Shell command that must exit 0 before [done] is accepted")
     pa.add_argument("--allow-mentions", default="", help="Comma-separated mention ACL (optional)")
     pa.add_argument("--by", default="coordinator")
     pa.add_argument("--all-posts", action="store_true")
+
+    pclm = sub.add_parser("claim", help="Claim hard file-ownership paths (--owns) for a worker")
+    pclm.add_argument("--run", default=None)
+    pclm.add_argument("--name", required=True)
+    pclm.add_argument("--owns", required=True)
+    pclm.add_argument("--replace", action="store_true")
+
+    pprs = sub.add_parser("preset", help="List or apply built-in 1-command swarm presets")
+    pprs.add_argument("op", choices=("list", "apply"))
+    pprs.add_argument("--run", default=None)
+    pprs.add_argument("--name", default="")
+    pprs.add_argument("--goal", default="")
 
     pba = sub.add_parser("batch-add", help="Add channels and multiple workers in one atomic call")
     pba.add_argument("--run", default=None)
@@ -3488,6 +4093,7 @@ def build_parser() -> argparse.ArgumentParser:
     pld.add_argument("--no-check-conflicts", action="store_true", help="Disable conflict marker scan")
     pld.add_argument("--allow-empty", action="store_true", help="Allow landing empty diffs")
     pld.add_argument("--allow-sensitive", action="store_true", help="Override sensitive-path deny-list")
+    pld.add_argument("--allow-out-of-scope", action="store_true", help="Override --owns scope-enforcement gate")
 
     plq = sub.add_parser("land-queue", help="Batch-land multiple workers with optional binary bisect")
     plq.add_argument("--run", default=None)
@@ -3498,6 +4104,7 @@ def build_parser() -> argparse.ArgumentParser:
     plq.add_argument("--no-check-conflicts", action="store_true")
     plq.add_argument("--allow-empty", action="store_true")
     plq.add_argument("--allow-sensitive", action="store_true")
+    plq.add_argument("--allow-out-of-scope", action="store_true")
     plq.add_argument("--bisect", action="store_true", help="Binary-bisect failing batches to isolate bad branches")
     plq.add_argument("--parallel-gates", action="store_true", help="Run AST and verify-cmd gates in parallel")
 
@@ -3578,6 +4185,7 @@ def build_parser() -> argparse.ArgumentParser:
     prc.add_argument("--stale", action="store_true")
     prc.add_argument("--all-missing", action="store_true")
     prc.add_argument("--stale-minutes", type=int, default=None)
+    prc.add_argument("--no-escalate", action="store_true", help="Do not auto-escalate reasoning level on recovery")
 
     pcl = sub.add_parser("collect", help="Ingest completed worker posts with fenced lease validation")
     pcl.add_argument("--run", default=None)
@@ -3603,8 +4211,9 @@ def build_parser() -> argparse.ArgumentParser:
     ppl.add_argument("--tasks-json", default="")
     ppl.add_argument("--threads-json", default="")
 
-    pdb = sub.add_parser("dashboard", aliases=["overview"], help="Render live OVERVIEW.md")
+    pdb = sub.add_parser("dashboard", aliases=["overview"], help="Render live OVERVIEW.md (and optional OVERVIEW.html)")
     pdb.add_argument("--run", default=None)
+    pdb.add_argument("--html", action="store_true", help="Also generate zero-dependency interactive OVERVIEW.html")
 
     psm = sub.add_parser("summary", help="Generate compaction-proof SUMMARY.md")
     psm.add_argument("--run", default=None)
@@ -3628,6 +4237,8 @@ def main(argv: list[str] | None = None) -> None:
         "model": cmd_model,
         "reasoning": cmd_reasoning,
         "add": cmd_add,
+        "claim": cmd_claim,
+        "preset": cmd_preset,
         "batch-add": cmd_batch_add,
         "diff": cmd_diff,
         "land": cmd_land,
