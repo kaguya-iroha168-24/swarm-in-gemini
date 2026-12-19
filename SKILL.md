@@ -1,10 +1,10 @@
 ---
-name: swarm
+name: swarming
 description: >-
   SwarminG — Multi-agent swarm orchestration for Gemini: unlimited workers
   collaborating in parallel across consecutive Gemini Tasks waves through a
   shared message board, topic channels, @mention wakeups, DAG dependencies,
-  priority waves, model & reasoning level pinning (@swarm low|medium|high|xhigh),
+  priority waves, model & reasoning level pinning (@swarming low|medium|high|xhigh),
   real git worktree/clone workspaces with safe diff/land & kill guards, rich
   context forking, shared blackboard KV & pinned decisions, live Overview
   dashboard with screenshot timeline, fault recovery, and escalating stall
@@ -46,8 +46,8 @@ It is not just code. Investigations, research, builds/tests, syncs, uploads, and
    ```
    Rename later with `SWARM title --title "..."`.
 
-   **User reasoning trigger shortcuts (`@swarm low|medium|high|xhigh|auto`):**
-   - If the user invokes `@swarm high`, `@swarm xhigh`, `@swarm medium`, `@swarm low`, or `@swarm auto`, immediately apply that level via `--default-reasoning <level>` on `init` (or `SWARM reasoning --name all --level <level>` on an active swarm).
+   **User reasoning trigger shortcuts (`@swarming low|medium|high|xhigh|auto`):**
+   - If the user invokes `@swarming high`, `@swarming xhigh`, `@swarming medium`, `@swarming low`, or `@swarming auto`, immediately apply that level via `--default-reasoning <level>` on `init` (or `SWARM reasoning --name all --level <level>` on an active swarm).
    - When dispatching Gemini Tasks, select the matching model/reasoning tier (e.g. `high` / `xhigh`) if the host launcher supports it. `swarm.py` also injects a calibrated Reasoning Depth Protocol into every worker's brief automatically.
 
 3. **Split big swarms into channels** (when adding more than ~8 workers or 2+ independent work areas):

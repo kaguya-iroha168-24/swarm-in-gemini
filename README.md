@@ -24,8 +24,8 @@ Everything runs on Python 3 standard library only (Python 3.9+ on Linux, macOS, 
 ### Unlimited Parallel Workers with True Wave Scheduling
 `swarm.py` dispatches up to `--wave` concurrent Gemini Tasks per wave (default 10, no upper cap on total workers). Unlike naive batching that freezes prompts upfront, SwarminG is truly wave-capped: Wave 2 workers stay in `waiting` until Wave 1 completes, so every subsequent wave receives fresh board messages, shared contracts, and newly spawned helpers.
 
-### Reasoning Depth Control (`@swarm low|medium|high|xhigh|auto`)
-Tag your prompt with `@swarm high` or `@swarm xhigh` (or pin per-worker with `--reasoning`) to control reasoning depth across the entire swarm or individual specialists. `auto` mode assigns `high` to high-priority architects and verifiers, `low` to fast scanners, and `medium` to standard builders. You can hot-switch reasoning or models mid-run without killing workers or losing context.
+### Reasoning Depth Control (`@swarming low|medium|high|xhigh|auto`)
+Tag your prompt with `@swarming high` or `@swarming xhigh` (or pin per-worker with `--reasoning`) to control reasoning depth across the entire swarm or individual specialists. `auto` mode assigns `high` to high-priority architects and verifiers, `low` to fast scanners, and `medium` to standard builders. You can hot-switch reasoning or models mid-run without killing workers or losing context.
 
 ### DAG Dependencies and Priority Queues
 Wire pipelines cleanly with `--depends-on`. Verifiers, integrators, or downstream builders stay cleanly blocked until every upstream worker or group posts `[done]`, then wake up automatically on the next wave ordered by `--priority` (`high`, `normal`, `low`).
@@ -45,16 +45,16 @@ Workers collaborate through a sequential message board (`#1`, `#2`, ...) with `m
 
 ## Quick Start (Gemini Skills)
 
-1. Download [`SwarminG.zip`](https://github.com/kaguya-iroha168-24/SwarminG/raw/main/SwarminG.zip) from this repository (or build it locally with `python scripts/build_skill.py`).
+1. Download [`SwarminG.zip`](https://github.com/kaguya-iroha168-24/SwarminG/raw/main/SwarminG.zip) from GitHub Releases or this repository (or build it locally with `python scripts/build_skill.py`).
 2. Open **Gemini**, go to **Skills**, and upload `SwarminG.zip`.
-3. Enable the `swarm` skill and start delegating directly in chat:
+3. Enable the `swarming` skill and start delegating directly in chat:
 
 ```text
-@swarm high Split this refactor across all 8 modules in parallel git worktrees, assign 2 verifiers that auto-wake when builders finish, and land all verified changes cleanly.
+@swarming high Split this refactor across all 8 modules in parallel git worktrees, assign 2 verifiers that auto-wake when builders finish, and land all verified changes cleanly.
 ```
 
 ```text
-@swarm xhigh Audit the authentication and payment modules with 6 parallel researchers and 2 adversarial reviewers, then produce a consolidated report.
+@swarming xhigh Audit the authentication and payment modules with 6 parallel researchers and 2 adversarial reviewers, then produce a consolidated report.
 ```
 
 ## Quick Start (Local CLI)

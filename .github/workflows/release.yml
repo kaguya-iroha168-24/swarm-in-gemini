@@ -1,0 +1,45 @@
+name: Release SwarminG Skill Bundle
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run SwarminG end-to-end test suite
+        run: python tests/test_swarm.py
+
+      - name: Build SwarminG.zip skill bundle
+        run: python scripts/build_skill.py
+
+      - name: Verify SKILL.md inside SwarminG.zip uses @swarming
+        run: |
+          python -c "
+          import zipfile
+          with zipfile.ZipFile('SwarminG.zip') as zf:
+              skill = zf.read('SKILL.md').decode('utf-8')
+              assert 'name: swarming' in skill, 'SKILL.md must declare name: swarming'
+          print('Verified SwarminG.zip contains name: swarming')
+          "
+
+      - name: Create GitHub Release with SwarminG.zip
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: SwarminG.zip
+          generate_release_notes: true

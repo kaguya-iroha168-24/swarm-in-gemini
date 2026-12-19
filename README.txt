@@ -12,13 +12,13 @@ Installation in Gemini (Skills)
 1. Open Gemini -> Skills -> Create / Upload skill.
 2. Upload SwarminG.zip (contains SKILL.md, swarm.py, monitor.md, README.txt
    at the zip root).
-3. Enable the swarm skill.
+3. Enable the swarming skill.
 
 Usage in Gemini Chat
 Trigger SwarminG whenever a task splits into parallel pieces, requires
 multi-stage DAG pipelines, or benefits from independent verification:
-- "@swarm high Refactor all 8 modules in parallel worktrees with 2 verifiers."
-- "@swarm xhigh Audit auth and billing modules with 6 researchers and 2 reviewers."
+- "@swarming high Refactor all 8 modules in parallel worktrees with 2 verifiers."
+- "@swarming xhigh Audit auth and billing modules with 6 researchers and 2 reviewers."
 
 Key Capabilities
 - True wave-capped scheduler: prompts dispatches up to --wave (default 10)
@@ -29,7 +29,7 @@ Key Capabilities
   auto-wake the moment upstream workers or groups post [done].
 - Model pinning, reasoning levels, and hot-switching (models, model,
   reasoning): pin models and reasoning depth (auto, low, medium, high,
-  xhigh), trigger via @swarm high / @swarm xhigh, and switch without
+  xhigh), trigger via @swarming high / @swarming xhigh, and switch without
   killing or losing context.
 - Safe Git workspaces (diff, land, kill): inspect diffs for share
   (git worktree) and branch (local git clone) workers, land via merge,
