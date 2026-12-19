@@ -1,4 +1,4 @@
-name: SwarminG CI
+name: swarm-in-gemini CI
 
 on:
   push:
@@ -23,7 +23,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Run SwarminG end-to-end test suite
+      - name: Run swarm-in-gemini end-to-end test suite
         run: python tests/test_swarm.py
 
       - name: Verify skill bundle build

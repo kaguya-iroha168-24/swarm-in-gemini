@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build SwarminG.zip for direct upload to Gemini Skills."""
+"""Build swarm-in-gemini.zip for direct upload to Gemini Skills."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import pathlib
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-OUT_ZIP = ROOT / "SwarminG.zip"
+OUT_ZIP = ROOT / "swarm-in-gemini.zip"
 SKILL_FILES = ["SKILL.md", "swarm.py", "monitor.md", "README.txt"]
 
 

@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a bug in SwarminG
+about: Report a bug in swarm-in-gemini
 title: "[bug] "
 labels: bug
 ---

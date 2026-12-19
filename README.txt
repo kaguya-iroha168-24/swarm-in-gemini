@@ -1,86 +1,40 @@
-SwarminG (v2.0)
+swarm-in-gemini (v1.0.1)
 Multi-Agent Swarm Skill for Gemini Skills and Gemini Tasks
 Author: kaguya-iroha168-24
-Repository: https://github.com/kaguya-iroha168-24/SwarminG
+Repository: https://github.com/kaguya-iroha168-24/swarm-in-gemini
 License: MIT
-
-About the Name
-SwarminG stands for Swarmin (many autonomous agents working together in
-parallel) plus G (purpose-built for Gemini).
+Disclaimer: Unofficial community project; not affiliated with or endorsed by Google.
 
 Installation in Gemini (Skills)
 1. Open Gemini -> Skills -> Create / Upload skill.
-2. Upload SwarminG.zip (contains SKILL.md, swarm.py, monitor.md, README.txt
-   at the zip root).
-3. Enable the swarming skill.
+2. Upload swarm-in-gemini.zip (contains SKILL.md, swarm.py, monitor.md, README.txt at the zip root).
+3. Enable the swarm-in-gemini skill.
 
 Usage in Gemini Chat
-Trigger SwarminG whenever a task splits into parallel pieces, requires
-multi-stage DAG pipelines, or benefits from independent verification:
-- "@swarming high Refactor all 8 modules in parallel worktrees with 2 verifiers."
-- "@swarming xhigh Audit auth and billing modules with 6 researchers and 2 reviewers."
+Trigger swarm-in-gemini whenever work splits into parallel pieces, requires multi-stage DAG pipelines, or benefits from independent blind verification:
+- "@swarm-in-gemini high Refactor all 8 modules in parallel worktrees with 2 verifiers."
+- "@swarm-in-gemini xhigh Run a blind security audit with 4 reviewers and synthesize findings."
 
-Key Capabilities
-- True wave-capped scheduler: prompts dispatches up to --wave (default 10)
-  unblocked workers per wave in priority order (high -> normal -> low),
-  leaving remaining workers waiting so Wave 2+ receives fresh board and KV
-  context from Wave 1 (pass --all-waves to override).
-- DAG dependencies (--depends-on a,b): downstream workers and verifiers
-  auto-wake the moment upstream workers or groups post [done].
-- Model pinning, reasoning levels, and hot-switching (models, model,
-  reasoning): pin models and reasoning depth (auto, low, medium, high,
-  xhigh), trigger via @swarming high / @swarming xhigh, and switch without
-  killing or losing context.
-- Safe Git workspaces (diff, land, kill): inspect diffs for share
-  (git worktree) and branch (local git clone) workers, land via merge,
-  cherry-pick, or patch (with --dry-run), and guard kill against
-  discarding unlanded changes (unless --force).
-- Rich context forking (--fork <member|coordinator>): snapshots brief,
-  visible channel history, Git changes, scratch files, pins, and KV.
-- Shared Blackboard (kv) and Pinned Decisions (pin): share contracts and
-  key decisions cleanly without board bloat.
-- Fault tolerance (check, recover/retry, stop): lenient JSON extraction,
-  stale-job timeout detection, and cursor-preserving recovery.
-- Atomic batch-add: create channels and a full DAG roster in one call.
-- Live Overview Dashboard (dashboard/overview -> OVERVIEW.md) with
-  outcome threads and auto-extracted Screenshot Timeline, plus
-  compaction-proof summary (SUMMARY.md).
-- Escalating Stall Monitor (monitor [--post]): detects timeouts, unread
-  posts, unaddressed posts, deadlocks, and escalates unanswered @mentions.
+Key Capabilities (v1.0.1, Python 3.9+ stdlib only)
+- Cross-OS exclusive state_lock() (fcntl / msvcrt / O_EXCL) + atomic replace.
+- Non-destructive land --dry-run via git merge-tree --write-tree and pre-land gates (clean-base guard, sensitive-path deny-list, conflict-marker scan, --check-ast, --verify-cmd, empty-diff guard).
+- Fenced lease_id and attempt-versioned worker outputs (inbox/<name>_t<turn>_a<attempt>.json).
+- Post-land kill guard tracking stored repo_root and landed_commit (including helper-kill guard in collect).
+- DFS DAG cycle detection at add / batch-add.
+- Loop-breaker (max_pair_exchanges, max_identical_failures) and run budget circuit breaker (max_total_turns, max_waves).
+- Bors/Refinery-style bisecting land-queue --bisect [--parallel-gates].
+- Append-only SHA-256 audit ledger (audit.jsonl + audit --verify).
+- Blind-review channels (channel create --blind / channel reveal), optional allow_mentions ACL, and live model discovery (models --discover).
+- Model pinning, reasoning effort levels (auto, low, medium, high, xhigh), warm context forking, shared KV & pins, live Overview dashboard, and escalating stall monitor.
 
 CLI Reference (swarm.py)
-Core Lifecycle:
-- swarm.py init --title "..." [--wave 10] [--max-turns 25] [--stale-minutes 20] [--default-model default] [--default-reasoning auto]
-- swarm.py title --title "..."
-- swarm.py add --name <name> --brief "..." [--n K | --tasks ...] [--channels c1] [--workspace inherit|share|branch] [--fork <member|coordinator>] [--model <m>] [--reasoning auto|low|medium|high|xhigh] [--priority high|normal|low] [--depends-on a,b]
+- swarm.py init --title "..." [--wave 10] [--default-model default] [--default-reasoning auto]
+- swarm.py add --name <name> --brief "..." [--n K | --tasks ...] [--channels c1] [--workspace inherit|share|branch] [--fork <member|coordinator>] [--model <m>] [--reasoning auto|low|medium|high|xhigh] [--priority high|normal|low] [--depends-on a,b] [--allow-mentions a,b]
 - swarm.py batch-add --file roster.json | --json '{...}'
-- swarm.py status
-- swarm.py next
-- swarm.py prompts [--wave N] [--agents a,b] [--all-waves]
-- swarm.py check [--stale-minutes N]
-- swarm.py recover --all-missing | --stale | --job <id> (alias: retry)
-- swarm.py collect
-- swarm.py stop [--name <worker|group|all>]
-- swarm.py kill --name <name|group> [--by <actor>] [--reason "..."] [--force] [--keep-branch]
-
-Models and Reasoning:
-- swarm.py models [--all] [--add <id> --label "..."]
-- swarm.py model --name <worker|group|all|coordinator> --model <id> [--reasoning <lvl>] [--reason "..."] [--notify]
-- swarm.py reasoning --name <worker|group|all|coordinator> --level <auto|low|medium|high|xhigh> [--reason "..."] [--notify]
-
-Git Workspaces:
+- swarm.py status | next | prompts [--override-budget] | check | recover | collect | stop | kill [--force]
 - swarm.py diff --name <worker> [--stat]
-- swarm.py land --name <worker> [--strategy merge|cherry-pick|patch] [--dry-run] [--no-autocommit]
-
-Board, Channels, Pins, and Shared KV:
-- swarm.py channel create|list|subscribe|unsubscribe|archive ...
-- swarm.py post [--from <member>] [--to @target] [--channel <ch>] --text "..."
-- swarm.py read [--since 0] [--tail N] [--seq 4,6] [--grep pat] [--channel "*"|<ch>] [--as <member>] [--status] [--json]
-- swarm.py pin add|list|remove ...
-- swarm.py kv set|get|list|delete ...
-
-Monitoring, Planning, and Visibility:
-- swarm.py monitor [--stale-minutes N] [--post]
-- swarm.py plan --goal-title "..." --goal-line "..." --tasks-json '...' --threads-json '...' [--show]
-- swarm.py dashboard (alias: overview -> writes OVERVIEW.md)
-- swarm.py summary (writes compaction-proof SUMMARY.md)
+- swarm.py land --name <worker> [--dry-run] [--verify-cmd "<cmd>"] [--check-ast]
+- swarm.py land-queue --names a,b,c [--verify-cmd "<cmd>"] [--check-ast] [--bisect] [--parallel-gates]
+- swarm.py channel create [--blind] | reveal | list | subscribe | unsubscribe | archive
+- swarm.py post | read | pin | kv | models [--discover] | model | reasoning
+- swarm.py audit [--verify] | monitor [--post] | plan | dashboard | summary

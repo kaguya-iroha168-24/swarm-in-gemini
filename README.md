@@ -1,60 +1,55 @@
-![SwarminG](assets/banner.jpg)
+![swarm-in-gemini](assets/banner.jpg)
 
-# SwarminG
+# swarm-in-gemini
 
-Multi-agent swarm orchestration built specifically for Gemini Skills and Gemini Tasks. Zero external dependencies. Unlimited workers. Real Git isolation.
+Production multi-agent swarm orchestration built specifically for Gemini Skills and Gemini Tasks. Zero external runtime dependencies. Unlimited workers. Real Git isolation with virtual conflict checks, verification gates, fenced leases, bisecting batch merges, and SHA-256 audit trails.
 
-Created by [kaguya-iroha168-24](https://github.com/kaguya-iroha168-24).
+Created by [kaguya-iroha168-24](https://github.com/kaguya-iroha168-24). Unofficial community project; not affiliated with or endorsed by Google.
 
-## Why the Name SwarminG
+## Why swarm-in-gemini Exists
 
-SwarminG combines two ideas into one word:
+Single-agent prompts hit a hard ceiling on multi-module refactors, full-stack features, and deep security audits. `swarm-in-gemini` turns Gemini into a deterministic coordinator that orchestrates unlimited specialized workers across consecutive parallel waves, enforces strict file ownership, isolates concurrent edits in real Git worktrees or local clones, verifies every deliverable with automated pre-land gates, and lands healthy branches safely back to your repository.
 
-- **Swarmin**: Many specialized agents working together in parallel as a coordinated swarm, communicating through a shared message board, topic channels, and dependency graphs.
-- **G**: Purpose-built from the ground up for **Gemini**, turning Gemini Skills and Gemini Tasks into a full multi-agent engineering runtime.
+The entire runtime lives in one pure Python 3.9+ standard-library file (`swarm.py`) that runs on Linux, macOS, and Windows with zero `pip install`, zero background daemons, and zero external servers.
 
-## Why SwarminG Exists
+## Core Capabilities (v1.0.1)
 
-Single-agent prompts hit a ceiling fast on large refactors, multi-module features, and deep audits. SwarminG turns Gemini into a coordinator that delegates work to unlimited specialized workers across consecutive parallel waves, enforces file ownership, isolates edits in real Git worktrees or clones, and verifies every deliverable before landing changes back to your repository.
+### Cross-OS Exclusive State Locking and Fenced Leases
+Every state mutation runs inside a cross-OS exclusive `state_lock()` (`fcntl.flock` on POSIX, `msvcrt.locking` on Windows, `O_EXCL` fallback) paired with atomic temp-file replacement, eliminating read-modify-write race conditions under parallel posts or collects. Every dispatched worker turn receives a unique `lease_id` and attempt-versioned output path (`inbox/<name>_t<turn>_a<attempt>.json`) so late outputs from timed-out or retried sub-agents are rejected as `stale_ignored` and never overwrite active turns.
 
-Everything runs on Python 3 standard library only (Python 3.9+ on Linux, macOS, and Windows). No pip installs, no external servers, no fragile setup.
+### Virtual Merge Checks, Pre-Land Gates, and Bisecting `land-queue`
+- **Non-destructive dry-run**: `land --dry-run` runs `git merge-tree --write-tree` with zero working-tree mutation on your coordinator repository.
+- **Deterministic pre-land gates**: Clean-base guard, sensitive-path deny-list (`.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `credentials*`, `secrets.y*ml`), conflict-marker scan (`<<<<<<<`), `--check-ast` (`ast.parse()` on changed `.py` files), `--verify-cmd "<cmd>"` (must exit `0`), and empty-diff guard.
+- **Post-land kill guard**: Stores `repo_root` and per-worker `landed_commit` SHA. Any edit or commit made after landing blocks `kill` (and blocks parent `kill_helpers`) until re-landed or explicitly overridden with `--force`.
+- **Bisecting batch landing (`land-queue --bisect`)**: Stacks multiple ready worker branches in an isolated integration worktree, runs verification gates (optionally parallel via `--parallel-gates`), and binary-bisects failing batches so broken branches are isolated while healthy branches still land cleanly.
 
-## Core Capabilities
+### Wave-Capped Scheduler, DFS Cycle Detection, and Loop-Breakers
+- **True wave-capped dispatch**: Dispatches up to `--wave` (default 10) unblocked workers per wave ordered by `--priority` (`high`, `normal`, `low`). Remaining workers stay in `waiting` so Wave 2+ receives fresh board posts, pins, and KV state from Wave 1.
+- **DFS DAG cycle detection**: Circular `--depends-on` graphs are rejected immediately at `add` and `batch-add` with the exact cycle path before touching disk.
+- **Loop-breaker and budget circuit breaker**: Automatically pauses pairs that ping-pong beyond `max_pair_exchanges` (default 8), halts workers after `max_identical_failures` (default 3), and enforces `max_total_turns` and `max_waves` limits (overridable via `--override-budget`).
 
-### Unlimited Parallel Workers with True Wave Scheduling
-`swarm.py` dispatches up to `--wave` concurrent Gemini Tasks per wave (default 10, no upper cap on total workers). Unlike naive batching that freezes prompts upfront, SwarminG is truly wave-capped: Wave 2 workers stay in `waiting` until Wave 1 completes, so every subsequent wave receives fresh board messages, shared contracts, and newly spawned helpers.
+### Reasoning Depth Control (`@swarm-in-gemini low|medium|high|xhigh|auto`)
+Tag your prompt with `@swarm-in-gemini high` or `@swarm-in-gemini xhigh` (or pin per-worker with `--reasoning`) to control reasoning depth across the entire swarm or individual specialists. `auto` mode assigns `high` to high-priority architects and verifiers, `low` to fast scanners, and `medium` to standard builders. Hot-switch models or reasoning mid-run without killing workers, or probe installed CLIs via `models --discover`.
 
-### Reasoning Depth Control (`@swarming low|medium|high|xhigh|auto`)
-Tag your prompt with `@swarming high` or `@swarming xhigh` (or pin per-worker with `--reasoning`) to control reasoning depth across the entire swarm or individual specialists. `auto` mode assigns `high` to high-priority architects and verifiers, `low` to fast scanners, and `medium` to standard builders. You can hot-switch reasoning or models mid-run without killing workers or losing context.
-
-### DAG Dependencies and Priority Queues
-Wire pipelines cleanly with `--depends-on`. Verifiers, integrators, or downstream builders stay cleanly blocked until every upstream worker or group posts `[done]`, then wake up automatically on the next wave ordered by `--priority` (`high`, `normal`, `low`).
-
-### Real Git Workspaces with Safe Landing and Kill Guards
-Give concurrent authors isolated working copies via `--workspace share` (`git worktree`) or `--workspace branch` (local `git clone`), while readers and verifiers stay lightweight on `inherit`. Inspect work with `diff`, merge safely with `land --strategy merge|cherry-pick|patch [--dry-run]`, and rely on `kill` to refuse deleting unlanded Git changes unless `--force` is explicitly passed.
-
-### Shared Message Board, Topic Channels, Pins, and Blackboard KV
-Workers collaborate through a sequential message board (`#1`, `#2`, ...) with `main` and dedicated area channels. Addressing supports `@name`, `@group`, `@#channel`, `@coordinator`, and `@all` with email-safe parsing so addresses like `user@example.com` never trigger false wakeups. Pin critical architecture decisions (`pin`) and share live interface contracts (`kv` / `set_kv`) that are automatically injected into every worker brief.
-
-### Fault Tolerance, Context Forking, Dashboard, and Escalating Monitor
-- **Fault recovery**: Lenient JSON extraction recovers prose-wrapped outputs, and `recover` / `retry` restores cursors and turn counts cleanly if a sub-agent crashes or times out.
-- **Warm context forking (`--fork`)**: New workers can inherit a rich snapshot of any member's or coordinator's brief, visible channel history, workspace Git changes, scratch files, pins, and KV state.
-- **Live Overview Dashboard (`dashboard`)**: Generates `OVERVIEW.md` with goal tracking, per-thread completion, roster status, and an auto-extracted Screenshot Timeline.
-- **Compaction-proof handoff (`summary`)**: Generates `SUMMARY.md` so the coordinator resumes cleanly after long sessions or context compaction.
-- **Escalating Stall Monitor (`monitor`)**: Detects timed-out working jobs, unaddressed posts, unread coordinator messages, dependency deadlocks, and escalates repeated unanswered `@mentions`.
+### Blind-Review Channels, Mention ACLs, Shared Blackboard, and SHA-256 Audit Ledger
+- **Blind-review channels**: Create channels with `channel create --channel audit --blind` so sibling reviewers cannot see each other's drafts until `channel reveal --channel audit`, eliminating anchoring bias.
+- **Mention ACL (`--allow-mentions`)**: Optionally restrict which peers a worker may wake on the board.
+- **Shared Blackboard (`kv`) and Pinned Decisions (`pin`)**: Share live API contracts and architectural decisions automatically in every worker brief.
+- **Append-only SHA-256 audit ledger (`audit.jsonl`)**: Every critical mutation and gate result is chained from `GENESIS_HASH` and verifiable anytime with `swarm.py audit --verify`.
+- **Live Overview Dashboard (`dashboard`) and Compaction Summary (`summary`)**: Generates `OVERVIEW.md` (goal, outcome threads, roster states, Screenshot Timeline) and `SUMMARY.md` for seamless resume after context compaction.
 
 ## Quick Start (Gemini Skills)
 
-1. Download [`SwarminG.zip`](https://github.com/kaguya-iroha168-24/SwarminG/raw/main/SwarminG.zip) from GitHub Releases or this repository (or build it locally with `python scripts/build_skill.py`).
-2. Open **Gemini**, go to **Skills**, and upload `SwarminG.zip`.
-3. Enable the `swarming` skill and start delegating directly in chat:
+1. Download [`swarm-in-gemini.zip`](https://github.com/kaguya-iroha168-24/swarm-in-gemini/releases/latest) from GitHub Releases or the repository root (or build it locally with `python scripts/build_skill.py`).
+2. Open **Gemini**, go to **Skills**, and upload `swarm-in-gemini.zip`.
+3. Enable the `swarm-in-gemini` skill and start delegating directly in chat:
 
 ```text
-@swarming high Split this refactor across all 8 modules in parallel git worktrees, assign 2 verifiers that auto-wake when builders finish, and land all verified changes cleanly.
+@swarm-in-gemini high Split this refactor across all 8 modules in parallel git worktrees, assign 2 verifiers that auto-wake when builders finish, and land all verified changes cleanly with land-queue --bisect.
 ```
 
 ```text
-@swarming xhigh Audit the authentication and payment modules with 6 parallel researchers and 2 adversarial reviewers, then produce a consolidated report.
+@swarm-in-gemini xhigh Run a blind security audit across auth and billing with 4 independent reviewers in a --blind channel, reveal findings once all finish, and produce a consolidated report.
 ```
 
 ## Quick Start (Local CLI)
@@ -66,40 +61,43 @@ python swarm.py init --title "Backend Refactor" --wave 10 --default-reasoning au
 python swarm.py batch-add --file examples/roster-refactor.json
 python swarm.py status
 python swarm.py prompts
+python swarm.py audit --verify
 ```
 
 ## Architecture Overview
 
 ```text
-User Chat
+User Chat (@swarm-in-gemini high|xhigh|medium|low|auto)
   |
   v
-Coordinator (SKILL.md + swarm.py)
+Coordinator (SKILL.md + swarm.py v1.0.1)
   |
-  +-- .swarm/<run>/swarm.json      (roster, channels, DAG deps, pins, KV, jobs)
-  +-- .swarm/<run>/board.md        (append-only sequential board #1, #2, ...)
+  +-- .swarm/<run>/.swarm.lock     (cross-OS exclusive fcntl / msvcrt / O_EXCL lock)
+  +-- .swarm/<run>/swarm.json      (roster, DAG deps, fenced leases, pins, KV, budgets)
+  +-- .swarm/<run>/audit.jsonl     (append-only SHA-256 hash-chained audit ledger)
+  +-- .swarm/<run>/board.md        (sequential message board #1, #2, ...)
   +-- .swarm/<run>/OVERVIEW.md     (live goal, outcome threads, screenshot timeline)
-  +-- .swarm/<run>/SUMMARY.md      (compaction-proof handoff summary)
-  +-- .swarm/<run>/worktrees/      (git worktree workspaces for --workspace share)
+  +-- .swarm/<run>/worktrees/      (git worktrees for --workspace share)
   +-- .swarm/<run>/clones/         (local git clones for --workspace branch)
   |
   v
-Parallel Gemini Tasks Waves (default 10 per wave, unlimited total workers)
+Wave-Capped Gemini Tasks (fenced lease_id + attempt-versioned inbox)
   |-- Architect (high reasoning) -> writes contract to set_kv -> [done]
   |-- Builders 1..N (git worktrees) -> auto-wake -> implement -> [done]
-  +-- Verifiers (inherit) -> auto-wake -> test & review -> @coordinator [done]
+  |-- Verifiers (blind channel / inherit) -> review -> [done]
+  +-- land / land-queue --bisect -> merge-tree + AST + verify-cmd -> clean merge
 ```
 
 ## CLI Command Reference
 
-### Lifecycle and Dispatch
-- `swarm.py init --title "..." [--wave 10] [--max-turns 25] [--stale-minutes 20] [--default-model default] [--default-reasoning auto]`
+### Lifecycle, Locking, and Fenced Dispatch
+- `swarm.py init --title "..." [--wave 10] [--max-turns 25] [--stale-minutes 20] [--default-model default] [--default-reasoning auto] [--max-pair-exchanges 8] [--max-identical-failures 3] [--max-total-turns 100] [--max-waves 20]`
 - `swarm.py title --title "..."`
-- `swarm.py add --name <name> --brief "..." [--n K | --tasks ...] [--channels c1] [--workspace inherit|share|branch] [--fork <member|coordinator>] [--model <m>] [--reasoning auto|low|medium|high|xhigh] [--priority high|normal|low] [--depends-on a,b]`
+- `swarm.py add --name <name> --brief "..." [--n K | --tasks ...] [--channels c1] [--workspace inherit|share|branch] [--fork <member|coordinator>] [--model <m>] [--reasoning auto|low|medium|high|xhigh] [--priority high|normal|low] [--depends-on a,b] [--allow-mentions a,b]`
 - `swarm.py batch-add --file roster.json | --json '{...}'`
 - `swarm.py status`
 - `swarm.py next`
-- `swarm.py prompts [--wave N] [--agents a,b] [--all-waves]`
+- `swarm.py prompts [--wave N] [--agents a,b] [--all-waves] [--override-budget]`
 - `swarm.py check [--stale-minutes N]`
 - `swarm.py recover --all-missing | --stale | --job <id>` (alias: `retry`)
 - `swarm.py collect`
@@ -107,22 +105,24 @@ Parallel Gemini Tasks Waves (default 10 per wave, unlimited total workers)
 - `swarm.py kill --name <name|group> [--by <actor>] [--reason "..."] [--force] [--keep-branch]`
 
 ### Models and Reasoning
-- `swarm.py models [--all] [--add <id> --label "..."]`
+- `swarm.py models [--all] [--discover] [--add <id> --label "..."]`
 - `swarm.py model --name <worker|group|all|coordinator> --model <id> [--reasoning <lvl>] [--reason "..."] [--notify]`
 - `swarm.py reasoning --name <worker|group|all|coordinator> --level <auto|low|medium|high|xhigh> [--reason "..."] [--notify]`
 
-### Git Workspaces
+### Git Workspaces, Pre-Land Gates, and Bisecting Queue
 - `swarm.py diff --name <worker> [--stat]`
-- `swarm.py land --name <worker> [--strategy merge|cherry-pick|patch] [--dry-run] [--no-autocommit]`
+- `swarm.py land --name <worker> [--strategy merge|cherry-pick|patch] [--dry-run] [--verify-cmd "<cmd>"] [--check-ast] [--no-check-conflicts] [--allow-empty] [--allow-sensitive] [--no-autocommit]`
+- `swarm.py land-queue --names a,b,c [--verify-cmd "<cmd>"] [--check-ast] [--bisect] [--parallel-gates] [--no-check-conflicts] [--allow-empty] [--allow-sensitive]`
 
-### Board, Channels, Pins, and Shared KV
-- `swarm.py channel create|list|subscribe|unsubscribe|archive ...`
+### Board, Channels, Blind Review, Pins, and Shared KV
+- `swarm.py channel create|list|subscribe|unsubscribe|archive|reveal [--channel ch] [--blind]`
 - `swarm.py post [--from <member>] [--to @target] [--channel <ch>] --text "..."`
 - `swarm.py read [--since 0] [--tail N] [--seq 4,6] [--grep pat] [--channel "*"|<ch>] [--as <member>] [--status] [--json]`
 - `swarm.py pin add|list|remove ...`
 - `swarm.py kv set|get|list|delete ...`
 
-### Monitoring, Planning, and Dashboards
+### Audit, Monitoring, Planning, and Dashboards
+- `swarm.py audit [--verify] [--tail 20]`
 - `swarm.py monitor [--stale-minutes N] [--post]`
 - `swarm.py plan --goal-title "..." --goal-line "..." --tasks-json '...' --threads-json '...' [--show]`
 - `swarm.py dashboard` (alias: `overview`)
@@ -130,14 +130,15 @@ Parallel Gemini Tasks Waves (default 10 per wave, unlimited total workers)
 
 ## Repository Layout
 
-- `SKILL.md`: Coordinator playbook and embedded worker prompt template for Gemini Skills.
-- `swarm.py`: Zero-dependency Python 3 runtime powering all swarm state, Git workspaces, DAG scheduling, and monitoring.
-- `monitor.md`: Stall detection, timeout, and repeat-escalation specification.
-- `README.txt`: Compact reference packaged inside `SwarminG.zip`.
-- `SwarminG.zip`: Pre-built skill bundle ready for direct upload to Gemini Skills.
+- `SKILL.md`: Coordinator playbook and embedded worker prompt template (`name: swarm-in-gemini`).
+- `swarm.py`: Zero-dependency Python 3.9+ runtime (`v1.0.1`).
+- `monitor.md`: Stall detection, loop-guard, timeout, and repeat-escalation specification.
+- `README.txt`: Compact reference packaged inside `swarm-in-gemini.zip`.
+- `swarm-in-gemini.zip`: Pre-built skill bundle ready for direct upload to Gemini Skills.
+- `assets/banner.jpg` and `assets/icon.jpg`: Project hero banner and square icon.
 - `examples/roster-refactor.json`: Sample multi-channel DAG swarm configuration for `batch-add`.
-- `scripts/build_skill.py`: Reproducible packager that builds `SwarminG.zip`.
-- `tests/test_swarm.py`: End-to-end automated test suite covering real Git worktrees, clones, DAG wakeups, recovery, and monitor escalation.
+- `scripts/build_skill.py`: Reproducible packager that builds `swarm-in-gemini.zip`.
+- `tests/test_swarm.py`: End-to-end automated test suite covering concurrency locks, virtual merge-tree dry-run, pre-land gates, fenced leases, post-land kill guards, DFS cycle detection, loop-breakers, bisecting `land-queue`, SHA-256 audit verification, blind channels, and mention ACLs.
 
 ## Running Tests and Building the Skill Bundle
 
@@ -146,18 +147,17 @@ python tests/test_swarm.py
 python scripts/build_skill.py
 ```
 
-## Contributing and Extending SwarminG
+## Contributing and Extending swarm-in-gemini
 
-SwarminG is designed to be hacked on, extended, and improved by the community. Because the entire runtime lives in a single zero-dependency Python file paired with clear markdown specs, you can contribute new capabilities in minutes.
+`swarm-in-gemini` is built to be hacked on, extended, and improved by the community. Because the entire runtime lives in one zero-dependency Python file paired with clear markdown specifications, you can add presets, visualizers, or new backends in minutes.
 
-Great areas for contributors right now:
-- **Custom Roster Presets**: Add ready-to-use `examples/*.json` templates (security audit swarm, full-stack feature swarm, documentation swarm, migration swarm).
-- **Web UI / TUI Visualizer**: Build an optional terminal or local HTML viewer that reads `.swarm/<run>/swarm.json` and `OVERVIEW.md` live.
-- **Additional Workspace Backends**: Add Jujutsu (`jj`) or container-isolated workspace adapters alongside `git worktree` and `git clone`.
-- **Reasoning Profiles**: Propose domain-specific reasoning protocols (for example security red-team, formal verification, or performance profiling).
-- **Integrations**: Build adapters connecting `swarm.py` to other Gemini CLI runners or CI pipelines.
+Open contribution ideas (see the [Issues tab](https://github.com/kaguya-iroha168-24/swarm-in-gemini/issues) for labeled `good first issue` tasks):
+- Preset swarm rosters in `examples/` (security audit, full-stack feature, documentation audit).
+- Optional zero-dependency local HTML/TUI visualizer reading `.swarm/<run>/swarm.json` and `OVERVIEW.md`.
+- Domain-specific reasoning profile presets in `swarm.py`.
+- Additional workspace adapters (such as Jujutsu `jj` or container sandboxes) and optional SQLite WAL storage for ultra-high-concurrency runs.
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) to get started, open an issue, or submit a pull request. If SwarminG helps your workflow, star the repository and share your custom swarm rosters with the community.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) to get started. If `swarm-in-gemini` accelerates your workflow, star the repository and share your swarm rosters with the community.
 
 ## License
 

@@ -1,4 +1,4 @@
-name: Release SwarminG Skill Bundle
+name: Release swarm-in-gemini Skill Bundle
 
 on:
   push:
@@ -21,25 +21,25 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Run SwarminG end-to-end test suite
+      - name: Run swarm-in-gemini end-to-end test suite
         run: python tests/test_swarm.py
 
-      - name: Build SwarminG.zip skill bundle
+      - name: Build swarm-in-gemini.zip skill bundle
         run: python scripts/build_skill.py
 
-      - name: Verify SKILL.md inside SwarminG.zip uses swarming skill name
+      - name: Verify SKILL.md inside swarm-in-gemini.zip uses swarm-in-gemini skill name
         run: |
           python -c "
           import zipfile
-          with zipfile.ZipFile('SwarminG.zip') as zf:
+          with zipfile.ZipFile('swarm-in-gemini.zip') as zf:
               skill = zf.read('SKILL.md').decode('utf-8')
-              assert 'name: swarming' in skill, 'SKILL.md must declare name: swarming'
-          print('Verified SwarminG.zip contains name: swarming')
+              assert 'name: swarm-in-gemini' in skill, 'SKILL.md must declare name: swarm-in-gemini'
+          print('Verified swarm-in-gemini.zip contains name: swarm-in-gemini')
           "
 
-      - name: Create GitHub Release with SwarminG.zip
+      - name: Create GitHub Release with swarm-in-gemini.zip
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: SwarminG.zip
+          files: swarm-in-gemini.zip
           generate_release_notes: true

@@ -1,6 +1,6 @@
 ---
 name: Feature request
-about: Propose a new capability, command, or reasoning profile for SwarminG
+about: Propose a new capability, command, or reasoning profile for swarm-in-gemini
 title: "[feat] "
 labels: enhancement
 ---
