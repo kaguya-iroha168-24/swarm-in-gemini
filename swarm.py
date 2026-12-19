@@ -323,6 +323,20 @@ def get_git_head(cwd: Path | None = None) -> str:
         return ""
 
 
+def ensure_git_identity(target: Path, source: Path | None = None) -> None:
+    """Ensure user.name and user.email exist in target repo (useful for local clones on fresh CI runners)."""
+    for key, fallback in (("user.name", "SwarminG"), ("user.email", "swarming@local")):
+        cur = run_git(["config", "--get", key], cwd=target)
+        if cur.returncode == 0 and cur.stdout.strip():
+            continue
+        val = ""
+        if source:
+            src = run_git(["config", "--get", key], cwd=source)
+            if src.returncode == 0 and src.stdout.strip():
+                val = src.stdout.strip()
+        run_git(["config", key, val or fallback], cwd=target)
+
+
 def force_rmtree(path: Path) -> None:
     if not path.exists():
         return
@@ -395,6 +409,7 @@ def setup_workspace(run_dir: Path, state: dict[str, Any], name: str, mode: str) 
             clone_dir.parent.mkdir(parents=True, exist_ok=True)
             res = run_git(["clone", "--local", str(git_root), str(clone_dir)])
             if res.returncode == 0 and clone_dir.exists():
+                ensure_git_identity(clone_dir, source=git_root)
                 run_git(["checkout", "-b", branch_name], cwd=clone_dir)
                 return {
                     "scratch_dir": str(scratch_dir),
@@ -1399,6 +1414,7 @@ def cmd_land(args: argparse.Namespace) -> None:
         if args.no_autocommit:
             die(f"Worker '{args.name}' has uncommitted changes. Commit them first or omit --no-autocommit.")
         if not args.dry_run:
+            ensure_git_identity(wp, source=git_root)
             run_git(["add", "-A"], cwd=wp)
             cm = run_git(["commit", "-m", f"swarm({args.name}): auto-commit before landing"], cwd=wp)
             if cm.returncode != 0:
