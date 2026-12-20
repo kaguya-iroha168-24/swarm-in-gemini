@@ -116,7 +116,10 @@ SWARM summary                                                       # compaction
 
 ### The wave loop (until the goal is met)
 
-> **Windows Desktop Anti-Stuck & Transparency Rule:** Never chain multiple silent waves inside one unbroken thinking block. After EVERY `SWARM collect` (end of each wave), emit a crisp 2–4 line progress pulse in chat listing the Wave #, each worker's latest action/status (`working`/`done`/`retrying`), and what runs next — and regenerate `SWARM dashboard --html` so the user can click any subagent in `OVERVIEW.html` to inspect its live steps and evidence.
+> **Windows Desktop Anti-Stuck & Ghost-Spinner Mitigation Rule:** Gemini Desktop for Windows can occasionally stall its UI stream ("Thinking..." ghost spinner with an active Stop button) after a multi-turn subagent handoff (`All sub-agents finished`) even though the server has already completed the synthesis. To minimize and mitigate this:
+> 1. **Never chain multiple silent waves** inside one unbroken thinking block, and **never echo raw internal control strings** (such as `WAITING_FOR_SUBAGENTS`) in visible chat output.
+> 2. **Flush a crisp 2-4 line Wave Pulse after EVERY `SWARM collect`** listing the Wave #, each worker's status (`working`/`done`/`retrying`), and the next step — and regenerate `SWARM dashboard --html` so the user can inspect live progress and evidence in `OVERVIEW.html` even if the desktop UI spinner lags.
+> 3. **Keep wave handoffs compact**: batch all independent specialists into the fewest possible waves so the desktop client crosses fewer subagent-resume boundaries.
 
 1. Run `SWARM next` or `SWARM status`.
 2. Run `SWARM prompts` — dispatches up to `--wave` unblocked workers in priority order, assigning each job an attempt-versioned output path (`inbox/<name>_t<turn>_a<attempt>.json`) and fenced `lease_id`.
