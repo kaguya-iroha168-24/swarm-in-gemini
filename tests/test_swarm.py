@@ -72,7 +72,7 @@ def test_core_leases_and_guards() -> None:
         init_git_repo(tmp)
         r = run(["init", "--title", "Core Suite", "--wave", "2", "--default-model", "default"], tmp)
         assert "wave=2" in r.stdout
-        assert load_state(tmp)["version"] == "1.0.1"
+        assert load_state(tmp)["version"] == "1.1.0"
         assert load_state(tmp)["repo_root"]
 
         run(["title", "--title", "Core Suite v1.0.1"], tmp)
@@ -521,6 +521,120 @@ def test_gemini_app_power_features() -> None:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# ---------------- Suite 8: v1.1.0 Hybrid --skills, Evidence/Citation Gate, academic-paper Preset, Inspector Drawer ----------------
+
+
+def test_v110_skills_evidence_and_inspector() -> None:
+    tmp = Path(tempfile.mkdtemp(prefix="sig_v110_"))
+    try:
+        init_git_repo(tmp)
+        ext_skills = tmp / "custom_skills" / "ui-ux-promax"
+        ext_skills.mkdir(parents=True, exist_ok=True)
+        (ext_skills / "SKILL.md").write_text(
+            "---\nname: ui-ux-promax\n---\n# Custom ProMax UI Rules\nAlways use crisp design tokens.\n",
+            encoding="utf-8",
+        )
+
+        run(["init", "--title", "v1.1.0 Skills & Evidence", "--skills-dir", str(tmp / "custom_skills")], tmp)
+
+        # 1. skills list finds built-in + external Claude/Agent SKILL.md
+        sl = run(["skills", "list"], tmp).stdout
+        assert "ui-ux" in sl and "academic-research" in sl and "ui-ux-promax" in sl
+
+        # 2. Mount both built-in and external skills on a frontend worker + code evidence gate
+        run([
+            "add", "--name", "frontend-dev", "--skills", "ui-ux,ui-ux-promax",
+            "--require-evidence", "code", "--reasoning", "medium",
+            "--brief", "Style landing page",
+        ], tmp)
+        run(["prompts", "--agents", "frontend-dev"], tmp)
+        st = load_state(tmp)
+        fj1 = st["jobs"]["frontend-dev:t1_a1"]
+        f_prompt = Path(fj1["prompt_path"]).read_text(encoding="utf-8")
+        assert "Specialist Playbook: UI/UX Engineering" in f_prompt
+        assert "Custom ProMax UI Rules" in f_prompt
+
+        # Claiming [done] with NO code evidence MUST be rejected & escalate reasoning medium -> high!
+        Path(fj1["post_out"]).write_text(
+            json.dumps({
+                "from": "frontend-dev",
+                "lease_id": fj1["lease_id"],
+                "text": "@coordinator [done] Looks great!",
+                "steps": ["Looked at page"],
+                "evidence": [],
+            }),
+            encoding="utf-8",
+        )
+        rc = run(["collect"], tmp)
+        assert "EVIDENCE GATE FAILED for frontend-dev" in rc.stdout
+        st = load_state(tmp)
+        assert st["roster"]["frontend-dev"]["done"] is False
+        assert st["roster"]["frontend-dev"]["reasoning"] == "high"
+
+        # Retry attempt a2 with concrete file:line evidence -> accepted + recorded in activity_log!
+        run(["prompts", "--agents", "frontend-dev"], tmp)
+        fj2 = load_state(tmp)["jobs"]["frontend-dev:t1_a2"]
+        Path(fj2["post_out"]).write_text(
+            json.dumps({
+                "from": "frontend-dev",
+                "lease_id": fj2["lease_id"],
+                "text": "@coordinator [done] Styled hero section cleanly.",
+                "steps": ["Added CSS tokens at styles.css:1-40", "Checked contrast"],
+                "evidence": ["styles.css:12"],
+            }),
+            encoding="utf-8",
+        )
+        run(["collect"], tmp)
+        st = load_state(tmp)
+        assert st["roster"]["frontend-dev"]["done"] is True
+        assert any("styles.css:12" in a["evidence"] for a in st["roster"]["frontend-dev"]["activity_log"])
+
+        # 3. academic-paper preset + research citation gate rejects placeholder example.com URLs
+        ap = run(["preset", "apply", "--name", "academic-paper", "--goal", "Multi-agent verification"], tmp).stdout
+        assert "lit-mapper" in ap and "peer-reviewer" in ap
+        assert load_state(tmp)["channels"]["lit-review"]["blind"] is True
+        run(["prompts", "--agents", "lit-mapper"], tmp)
+        lj1 = load_state(tmp)["jobs"]["lit-mapper:t1_a1"]
+        Path(lj1["post_out"]).write_text(
+            json.dumps({
+                "from": "lit-mapper",
+                "lease_id": lj1["lease_id"],
+                "text": "@paper-drafter [done] Mapped papers.",
+                "evidence": ["https://example.com/fake-paper"],
+            }),
+            encoding="utf-8",
+        )
+        rc2 = run(["collect"], tmp)
+        assert "EVIDENCE GATE FAILED for lit-mapper" in rc2.stdout
+
+        # Real arXiv/DOI citation passes!
+        run(["prompts", "--agents", "lit-mapper"], tmp)
+        lj2 = load_state(tmp)["jobs"]["lit-mapper:t1_a2"]
+        Path(lj2["post_out"]).write_text(
+            json.dumps({
+                "from": "lit-mapper",
+                "lease_id": lj2["lease_id"],
+                "text": "@paper-drafter [done] Verified primary literature.",
+                "steps": ["Verified arXiv primary paper"],
+                "evidence": ["arXiv:2401.00001", "https://github.com/kaguya-iroha168-24/swarm-in-gemini"],
+            }),
+            encoding="utf-8",
+        )
+        run(["collect"], tmp)
+        assert load_state(tmp)["roster"]["lit-mapper"]["done"] is True
+
+        # 4. Clickable Subagent Inspector Drawer & Auto-Refresh in OVERVIEW.html
+        run(["dashboard", "--html"], tmp)
+        html_out = (run_dir_of(tmp) / "OVERVIEW.html").read_text(encoding="utf-8")
+        assert "openInspector(" in html_out
+        assert "inspectorDrawer" in html_out
+        assert "Auto-Refresh (5s)" in html_out
+        assert "ui-ux-promax" in html_out
+        assert "styles.css:12" in html_out
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def test_all() -> None:
     test_core_leases_and_guards()
     test_p0_parallel_state_lock()
@@ -529,7 +643,8 @@ def test_all() -> None:
     test_p1_land_queue_bisect_and_audit()
     test_p2_blind_channels_and_acl()
     test_gemini_app_power_features()
-    print("ALL 7 SWARM-IN-GEMINI (CORE + P0 + P1 + P2 + GEMINI APP POWER) END-TO-END TEST SUITES PASSED!")
+    test_v110_skills_evidence_and_inspector()
+    print("ALL 8 SWARM-IN-GEMINI v1.1.0 END-TO-END TEST SUITES PASSED!")
 
 
 if __name__ == "__main__":

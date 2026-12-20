@@ -12,7 +12,16 @@ Single-agent prompts hit a hard ceiling on multi-module refactors, full-stack fe
 
 The entire runtime lives in one pure Python 3.9+ standard-library file (`swarm.py`) that runs on Linux, macOS, and Windows with zero `pip install`, zero background daemons, and zero external servers.
 
-## Core Capabilities (v1.0.1)
+## Core Capabilities (v1.1.0)
+
+### Hybrid Per-Worker Specialist Skills (`--skills` and `--skills-dir`)
+Mount specialist `SKILL.md` playbooks directly onto individual subagents so `frontend-dev` gets UI/UX guidelines, `backend-dev` gets API contract rules, and `researcher` gets academic citation discipline without bloating other workers' prompts. Compatible with standard `SKILL.md` folders via `--skills-dir` and includes 4 lean built-in skills (`ui-ux`, `backend-api`, `academic-research`, `security-audit`) packaged inside `swarm-in-gemini.zip`.
+
+### Strict Anti-Hallucination Evidence and Citation Gates (`--require-evidence`)
+Attach `--require-evidence code|research|any` (enabled automatically on built-in presets including `academic-paper`, `deep-research`, `security-audit`, and `fullstack`). Before accepting `[done]`, `collect` verifies concrete `file:line` references, command evidence, or real URLs/DOIs/arXiv citations and rejects placeholder/fabricated references — automatically injecting the rejection reason into `attempt=2` and escalating reasoning depth.
+
+### Transparent Clickable Subagent Inspector and Windows Wave Heartbeat
+`dashboard --html` generates a standalone zero-CDN dark-mode `OVERVIEW.html` where clicking any SVG DAG node or worker card opens a slide-over **Subagent Inspector Drawer** displaying the worker's brief, mounted skills, owned paths, step-by-step `activity_log`, workspace Git changes, verified `evidence`, `#seq` posts, SHA-256 audit badge, and a 5-second auto-refresh toggle. `SKILL.md` also enforces compact per-wave progress updates in chat to prevent desktop streaming stalls on Windows.
 
 ### Cross-OS Exclusive State Locking and Fenced Leases
 Every state mutation runs inside a cross-OS exclusive `state_lock()` (`fcntl.flock` on POSIX, `msvcrt.locking` on Windows, `O_EXCL` fallback) paired with atomic temp-file replacement, eliminating read-modify-write race conditions under parallel posts or collects. Every dispatched worker turn receives a unique `lease_id` and attempt-versioned output path (`inbox/<name>_t<turn>_a<attempt>.json`) so late outputs from timed-out or retried sub-agents are rejected as `stale_ignored` and never overwrite active turns.
@@ -32,7 +41,7 @@ Every state mutation runs inside a cross-OS exclusive `state_lock()` (`fcntl.flo
 Tag your prompt with `@swarm-in-gemini high` or `@swarm-in-gemini xhigh` (or pin per-worker with `--reasoning`) to control reasoning depth across the entire swarm or individual specialists. `auto` mode assigns `high` to high-priority architects and verifiers, `low` to fast scanners, and `medium` to standard builders. Hot-switch models or reasoning mid-run without killing workers, or probe installed CLIs via `models --discover`.
 
 ### Built-In Presets, Hard File Ownership (`--owns`), Executable `[done]` Postconditions, and Interactive HTML Swarm Pane
-- **1-Command Swarm Presets (`preset list` / `preset apply`)**: Launch battle-tested topologies (`refactor`, `security-audit`, `fullstack`, `deep-research`, `docs`) directly from Gemini chat in a single command.
+- **1-Command Swarm Presets (`preset list` / `preset apply`)**: Launch battle-tested topologies (`refactor`, `security-audit`, `fullstack`, `deep-research`, `academic-paper`, `docs`) directly from Gemini chat in a single command, each pre-wired with matching specialist `--skills` and `--require-evidence` gates.
 - **Hard File Ownership (`--owns` / `claim`)**: Rejects overlapping file/directory claims across live workers before dispatch AND enforces scope during `land` / `land-queue` so no worker can silently modify files outside its assigned ownership.
 - **Executable `[done]` Postconditions & Auto-Escalation (`--expect-files`, `--check-cmd`)**: `collect` verifies expected files exist (non-empty) and `--check-cmd` exits `0` before accepting `[done]`. On failure or `recover`, error context is injected directly into `attempt=2` and reasoning auto-escalates (`low` -> `medium` -> `high` -> `xhigh`).
 - **Interactive Zero-Dep HTML Swarm Pane (`dashboard --html`)**: Renders a standalone dark-mode `OVERVIEW.html` (zero CDN) featuring an SVG DAG dependency graph, worker cards, live searchable message board, SHA-256 audit verification badge, and Screenshot Timeline.
@@ -76,7 +85,7 @@ python swarm.py audit --verify
 User Chat (@swarm-in-gemini high|xhigh|medium|low|auto)
   |
   v
-Coordinator (SKILL.md + swarm.py v1.0.1)
+Coordinator (SKILL.md + swarm.py v1.1.0 + skills/)
   |
   +-- .swarm/<run>/.swarm.lock     (cross-OS exclusive fcntl / msvcrt / O_EXCL lock)
   +-- .swarm/<run>/swarm.json      (roster, DAG deps, fenced leases, pins, KV, budgets)
@@ -97,11 +106,12 @@ Wave-Capped Gemini Tasks (fenced lease_id + attempt-versioned inbox)
 ## CLI Command Reference
 
 ### Lifecycle, Locking, and Fenced Dispatch
-- `swarm.py init --title "..." [--wave 10] [--max-turns 25] [--stale-minutes 20] [--default-model default] [--default-reasoning auto] [--max-pair-exchanges 8] [--max-identical-failures 3] [--max-total-turns 100] [--max-waves 20]`
+- `swarm.py init --title "..." [--wave 10] [--max-turns 25] [--stale-minutes 20] [--default-model default] [--default-reasoning auto] [--default-evidence off|any|code|research] [--skills-dir <dir>] [--max-pair-exchanges 8] [--max-identical-failures 3] [--max-total-turns 100] [--max-waves 20]`
 - `swarm.py title --title "..."`
-- `swarm.py add --name <name> --brief "..." [--n K | --tasks ...] [--channels c1] [--workspace inherit|share|branch] [--fork <member|coordinator>] [--model <m>] [--reasoning auto|low|medium|high|xhigh] [--priority high|normal|low] [--depends-on a,b] [--owns a.py,src/] [--expect-files out.txt] [--check-cmd "<cmd>"] [--allow-mentions a,b]`
+- `swarm.py skills list [--skills-dir <dir>]`
+- `swarm.py add --name <name> --brief "..." [--n K | --tasks ...] [--channels c1] [--workspace inherit|share|branch] [--fork <member|coordinator>] [--model <m>] [--reasoning auto|low|medium|high|xhigh] [--priority high|normal|low] [--depends-on a,b] [--skills ui-ux,backend-api] [--require-evidence off|any|code|research] [--owns a.py,src/] [--expect-files out.txt] [--check-cmd "<cmd>"] [--allow-mentions a,b]`
 - `swarm.py claim --name <worker> --owns <paths> [--replace]`
-- `swarm.py preset list | apply --name <refactor|security-audit|fullstack|deep-research|docs> [--goal "..."]`
+- `swarm.py preset list | apply --name <refactor|security-audit|fullstack|deep-research|academic-paper|docs> [--goal "..."]`
 - `swarm.py batch-add --file roster.json | --json '{...}'`
 - `swarm.py status`
 - `swarm.py next`
@@ -139,7 +149,8 @@ Wave-Capped Gemini Tasks (fenced lease_id + attempt-versioned inbox)
 ## Repository Layout
 
 - `SKILL.md`: Coordinator playbook and embedded worker prompt template (`name: swarm-in-gemini`).
-- `swarm.py`: Zero-dependency Python 3.9+ runtime (`v1.0.1`).
+- `swarm.py`: Zero-dependency Python 3.9+ runtime (`v1.1.0`).
+- `skills/`: Built-in specialist `SKILL.md` playbooks (`ui-ux`, `backend-api`, `academic-research`, `security-audit`) packaged into `swarm-in-gemini.zip`.
 - `monitor.md`: Stall detection, loop-guard, timeout, and repeat-escalation specification.
 - `README.txt`: Compact reference packaged inside `swarm-in-gemini.zip`.
 - `swarm-in-gemini.zip`: Pre-built skill bundle ready for direct upload to Gemini Skills.

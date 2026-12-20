@@ -1,4 +1,4 @@
-swarm-in-gemini (v1.0.1)
+swarm-in-gemini (v1.1.0)
 Multi-Agent Swarm Skill for Gemini Skills and Gemini Tasks
 Author: kaguya-iroha168-24
 Repository: https://github.com/kaguya-iroha168-24/swarm-in-gemini
@@ -15,7 +15,9 @@ Trigger swarm-in-gemini whenever work splits into parallel pieces, requires mult
 - "@swarm-in-gemini high Refactor all 8 modules in parallel worktrees with 2 verifiers."
 - "@swarm-in-gemini xhigh Run a blind security audit with 4 reviewers and synthesize findings."
 
-Key Capabilities (v1.0.1, Python 3.9+ stdlib only)
+Key Capabilities (v1.1.0, Python 3.9+ stdlib only)
+- Hybrid per-worker specialist skills (--skills / --skills-dir / skills list) compatible with standard SKILL.md folders plus 4 built-in skills (ui-ux, backend-api, academic-research, security-audit).
+- Strict anti-hallucination evidence/citation gates (--require-evidence off|any|code|research) rejecting unverified or placeholder citations and auto-escalating reasoning on retry.
 - Cross-OS exclusive state_lock() (fcntl / msvcrt / O_EXCL) + atomic replace.
 - Non-destructive land --dry-run via git merge-tree --write-tree and pre-land gates (clean-base guard, sensitive-path deny-list, conflict-marker scan, --check-ast, --verify-cmd, empty-diff guard).
 - Fenced lease_id and attempt-versioned worker outputs (inbox/<name>_t<turn>_a<attempt>.json).
@@ -24,8 +26,8 @@ Key Capabilities (v1.0.1, Python 3.9+ stdlib only)
 - Loop-breaker (max_pair_exchanges, max_identical_failures) and run budget circuit breaker (max_total_turns, max_waves).
 - Bors/Refinery-style bisecting land-queue --bisect [--parallel-gates].
 - Append-only SHA-256 audit ledger (audit.jsonl + audit --verify).
-- Built-in 1-command presets (preset list / preset apply: refactor, security-audit, fullstack, deep-research, docs).
-- Hard file-ownership guard (--owns / claim) enforced on dispatch and land, executable [done] postconditions (--expect-files, --check-cmd) with error injection and reasoning auto-escalation, and zero-dep interactive HTML Swarm Pane (dashboard --html -> OVERVIEW.html).
+- Built-in 1-command presets (preset list / preset apply: refactor, security-audit, fullstack, deep-research, academic-paper, docs).
+- Hard file-ownership guard (--owns / claim) enforced on dispatch and land, executable [done] postconditions (--expect-files, --check-cmd) with error injection and reasoning auto-escalation, and clickable Subagent Inspector Drawer in OVERVIEW.html (dashboard --html) with 5s auto-refresh.
 - Blind-review channels (channel create --blind / channel reveal), optional allow_mentions ACL, and live model discovery (models --discover).
 - Model pinning, reasoning effort levels (auto, low, medium, high, xhigh), warm context forking, shared KV & pins, live Overview dashboard, and escalating stall monitor.
 

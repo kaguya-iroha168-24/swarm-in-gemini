@@ -1,4 +1,4 @@
-# Swarm Stall Monitor Rules (v1.0.1)
+# Swarm Stall Monitor Rules (v1.1.0)
 
 This specification defines how `swarm.py monitor` detects stalls, loop-breaker halts, stuck jobs, deadlocks, and repeat escalations across the board and roster.
 

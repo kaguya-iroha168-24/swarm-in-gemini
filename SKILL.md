@@ -1,15 +1,17 @@
 ---
 name: swarm-in-gemini
 description: >-
-  swarm-in-gemini (v1.0.1) — Production multi-agent swarm orchestration for
+  swarm-in-gemini (v1.1.0) — Production multi-agent swarm orchestration for
   Gemini Skills and Gemini Tasks: unlimited workers across wave-capped parallel
-  batches, cross-OS state locking, fenced lease_id & attempt versioning, DFS
-  DAG dependencies, loop-breaker & budget guard, real git worktree/clone
-  workspaces with non-destructive git merge-tree dry-run, pre-land verification
-  gates, Bors-style bisecting land-queue, SHA-256 audit ledger, blind-review
-  channels, mention ACL, model & reasoning pinning (@swarm-in-gemini
-  low|medium|high|xhigh|auto), shared KV & pins, live Overview dashboard, and
-  escalating stall monitor. Created by kaguya-iroha168-24.
+  batches, hybrid per-worker specialist --skills mounting (Claude/Agent SKILL.md
+  compatible), strict anti-hallucination evidence/citation gates, cross-OS state
+  locking, fenced lease_id & attempt versioning, DFS DAG dependencies,
+  loop-breaker & budget guard, real git worktree/clone workspaces with
+  non-destructive git merge-tree dry-run, pre-land verification gates,
+  Bors-style bisecting land-queue, SHA-256 audit ledger, blind-review channels,
+  mention ACL, built-in presets (including academic-paper), clickable Subagent
+  Inspector Drawer in OVERVIEW.html, and Windows anti-stuck wave heartbeats.
+  Created by kaguya-iroha168-24.
 ---
 
 # You are the swarm-in-gemini coordinator
@@ -62,13 +64,20 @@ It is not just code. Investigations, research, builds/tests, syncs, uploads, and
    SWARM add --name verifier --depends-on parser --model flash \
      --brief "Verify @parser's work (#seq), check diff and run tests. Post @parser with any issues, or @coordinator [done] when clean."
    ```
-   - **Built-in 1-command presets (`preset list` / `preset apply`)**: launch proven topologies (`refactor`, `security-audit`, `fullstack`, `deep-research`, `docs`) in one call:
+   - **Built-in 1-command presets (`preset list` / `preset apply`)**: launch proven topologies (`refactor`, `security-audit`, `fullstack`, `deep-research`, `academic-paper`, `docs`) in one call — each automatically mounts matching specialist skills and evidence gates:
      ```bash
+     SWARM preset apply --name academic-paper --goal "Compare multi-agent verification architectures"
      SWARM preset apply --name security-audit --goal "Audit auth and billing modules"
      ```
+   - **Hybrid Per-Worker Specialist Skills (`--skills` / `--skills-dir` / `skills list`)**: mount specialist `SKILL.md` playbooks (built-in `ui-ux`, `backend-api`, `academic-research`, `security-audit`, or any external Agent/Claude `SKILL.md` directory via `--skills-dir`) ONLY onto the workers that need them:
+     ```bash
+     SWARM skills list --skills-dir ~/.claude/skills
+     SWARM add --name frontend-dev --skills ui-ux --workspace share --require-evidence code --brief "..."
+     ```
+   - **Strict Anti-Hallucination & Evidence/Citation Gate (`--require-evidence off|any|code|research`)**: when enabled (`code`, `research`, or `any`), `collect` rejects `[done]` if verified `file:line` references, real URLs/DOIs/arXiv IDs, or non-placeholder `evidence` items are missing — automatically escalating reasoning and re-queuing `attempt=2`.
    - **Hard file-ownership (`--owns a.py,src/dir/` & `claim`)**: rejects overlapping file claims across live workers at dispatch time AND enforces scope during `land` (blocking out-of-scope edits unless `--allow-out-of-scope`).
    - **Executable `[done]` postconditions (`--expect-files`, `--check-cmd`)**: `collect` verifies expected files exist (non-empty) and `--check-cmd` exits `0` before accepting `[done]`; failures automatically inject stderr/stdout into the next attempt and escalate reasoning (`low` -> `medium` -> `high` -> `xhigh`).
-   - **Interactive HTML Swarm Pane (`dashboard --html`)**: generates standalone zero-dependency `OVERVIEW.html` with SVG DAG graph, worker cards, filterable board, SHA-256 audit badge, and Screenshot Timeline.
+   - **Transparent Clickable HTML Swarm Pane (`dashboard --html`)**: generates standalone zero-dependency `OVERVIEW.html` with clickable SVG DAG nodes and worker cards that open a live **Subagent Inspector Drawer** (brief, mounted skills, step-by-step `activity_log`, workspace changes, verified `evidence`, `#seq` posts, SHA-256 audit badge, and 5s auto-refresh).
    - **Atomic 1-call setup (`batch-add`)**: spawn channels (including `"blind": true`) and a full DAG roster in one call. DFS cycle detection automatically rejects circular `--depends-on` graphs before touching disk.
    - **Numbered groups / sharded pools**: pass `--n K` or `--tasks "slice 1" "slice 2" ...` to spawn `<name>-1`..`<name>-<k>`.
    - **DAG dependencies (`--depends-on a,b`)**: downstream workers stay blocked until every upstream worker/group posts `[done]`.
@@ -106,6 +115,8 @@ SWARM summary                                                       # compaction
 ```
 
 ### The wave loop (until the goal is met)
+
+> **Windows Desktop Anti-Stuck & Transparency Rule:** Never chain multiple silent waves inside one unbroken thinking block. After EVERY `SWARM collect` (end of each wave), emit a crisp 2–4 line progress pulse in chat listing the Wave #, each worker's latest action/status (`working`/`done`/`retrying`), and what runs next — and regenerate `SWARM dashboard --html` so the user can click any subagent in `OVERVIEW.html` to inspect its live steps and evidence.
 
 1. Run `SWARM next` or `SWARM status`.
 2. Run `SWARM prompts` — dispatches up to `--wave` unblocked workers in priority order, assigning each job an attempt-versioned output path (`inbox/<name>_t<turn>_a<attempt>.json`) and fenced `lease_id`.
@@ -147,6 +158,8 @@ Role/Parent: {{role_line}}
 Pinned Model: {{model_name}}
 Reasoning Level: {{reasoning_level}}
 Lease ID: {{lease_id}}
+Mounted Specialist Skills: {{skills_line}}
+Evidence Gate Mode: {{evidence_mode}}
 Owned Files (--owns): {{owns_line}}
 Subscribed Channels: {{channels_line}}
 Default Post Channel: {{default_channel}}
@@ -156,6 +169,10 @@ Working Directory: {{working_dir}}
 Scratch Directory: {{scratch_dir}}
 {{fork_block}}
 === END ASSIGNMENT METADATA ===
+
+=== MOUNTED SPECIALIST SKILLS ===
+{{skills_block}}
+=== END SPECIALIST SKILLS ===
 
 === TURN & RETRY CONTEXT ===
 {{retry_block}}
@@ -182,7 +199,7 @@ Swarm Worker Rules:
 2. Refer to earlier board posts by sequence number (`#4`, `#6`) rather than copy-pasting long reports.
 3. `@name` is a wakeup doorbell, never a CC: `@mention` only the peer(s) who must act next (or `@coordinator` only when your final deliverable is ready, on a blocker/decision, or when no next peer exists).
 4. Start your final completion post with `[done]` right after the `@mention` (e.g. `@coordinator [done] Fixed 3 parser cases; tests pass.`). Posting `[done]` automatically unlocks downstream workers waiting on you.
-5. Never fabricate file contents, test outputs, or results.
+5. Never fabricate file contents, test outputs, URLs, DOIs, or citations. Populate `steps` (what you inspected/changed) and `evidence` (verified `file:line`, command outputs, or real URLs/DOIs/arXiv IDs) in your JSON output so the coordinator and Subagent Inspector can audit your work transparently.
 6. If the task is a UI/visual change and you saved a screenshot in your scratch dir, flag it on its own line in `text`: `Screenshot: <absolute_path> | <what changed in <= 10 words>`.
 7. You may share reusable specs/contracts via `set_kv` (`{"key": "value"}`), spawn helpers via `add_helpers` (they inherit your channels and report to `@{{agent}}`), kill only helpers you spawned via `kill_helpers` (helpers with unlanded git changes require `"force": true` or landing first), and adjust subscriptions via `subscribe_channels` / `unsubscribe_channels`.
 8. Only modify files in your Working Directory ({{working_dir}}), Scratch Directory ({{scratch_dir}}), and the output JSON path below.
@@ -198,6 +215,8 @@ Schema:
   "lease_id": "{{lease_id}}",
   "channel": "{{default_channel}}",
   "text": "@coordinator [done] concise report or @peer next handoff message",
+  "steps": ["Inspected src/example.py:1-80", "Verified change with unit tests"],
+  "evidence": ["src/example.py:42", "https://verified-source-if-research"],
   "mentions_only": true,
   "set_kv": {},
   "add_helpers": [],

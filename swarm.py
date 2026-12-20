@@ -56,13 +56,14 @@ except ImportError:
     msvcrt = None  # type: ignore[assignment]
 
 
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 __author__ = "kaguya-iroha168-24"
 __license__ = "MIT"
 __repo__ = "https://github.com/kaguya-iroha168-24/swarm-in-gemini"
 
 SKILL_DIR = Path(__file__).resolve().parent
 SKILL_MD = SKILL_DIR / "SKILL.md"
+BUILTIN_SKILLS_DIR = SKILL_DIR / "skills"
 
 SWARM_ROOT_NAME = ".swarm"
 LATEST_FILE = "LATEST"
@@ -73,9 +74,23 @@ GENESIS_HASH = "0" * 64
 VALID_WORKSPACES = ("inherit", "share", "branch")
 VALID_PRIORITIES = ("high", "normal", "low")
 VALID_REASONING = ("auto", "low", "medium", "high", "xhigh")
+VALID_EVIDENCE_MODES = ("off", "any", "code", "research")
 REASONING_LADDER = ("low", "medium", "high", "xhigh")
 PRIORITY_RANK = {"high": 0, "normal": 1, "low": 2}
 RESERVED_NAMES = {"all", "coordinator"}
+
+CODE_EVIDENCE_RE = re.compile(
+    r"(?:[A-Za-z0-9_./-]+\.(?:py|js|ts|tsx|jsx|go|rs|java|c|cpp|h|cs|rb|php|sh|json|ya?ml|toml|md|html|css|sql):\d+|exit\s+0|passed)",
+    re.IGNORECASE,
+)
+RESEARCH_EVIDENCE_RE = re.compile(
+    r"(?:https?://[^\s<>\"']+|doi:\s*10\.\d{4,9}/[^\s]+|arXiv:\d{4}\.\d{4,5}(?:v\d+)?|[A-Za-z0-9_./-]+\.(?:md|pdf|json|txt|py|csv):\d+)",
+    re.IGNORECASE,
+)
+FAKE_EVIDENCE_RE = re.compile(
+    r"(?:https?://(?:www\.)?example\.(?:com|org|net)\b|doi:\s*10\.xxxx|placeholder|tbd\b|todo_cite)",
+    re.IGNORECASE,
+)
 
 BUILTIN_PRESETS: dict[str, dict[str, Any]] = {
     "refactor": {
@@ -91,7 +106,9 @@ BUILTIN_PRESETS: dict[str, dict[str, Any]] = {
                 "workspace": "inherit",
                 "priority": "high",
                 "reasoning": "high",
-                "brief": "Inspect target files, define shared contract in set_kv (`refactor_plan`), and assign clear boundaries. Post @builders [done] when ready.",
+                "skills": ["backend-api"],
+                "require_evidence": "code",
+                "brief": "Inspect target files, define shared contract in set_kv (`refactor_plan`), and assign clear boundaries. Post @builders [done] with file:line evidence when ready.",
             },
             {
                 "name": "builders",
@@ -99,12 +116,14 @@ BUILTIN_PRESETS: dict[str, dict[str, Any]] = {
                 "workspace": "share",
                 "priority": "normal",
                 "reasoning": "medium",
+                "skills": ["backend-api"],
+                "require_evidence": "code",
                 "depends_on": ["architect"],
                 "tasks": [
                     "Execute Part 1 of refactor_plan in your worktree and run relevant tests.",
                     "Execute Part 2 of refactor_plan in your worktree and run relevant tests.",
                 ],
-                "brief": "Follow refactor_plan in Shared Blackboard. Post @verifier [done] with diff summary and test output when done.",
+                "brief": "Follow refactor_plan in Shared Blackboard. Post @verifier [done] with diff summary, file:line evidence, and test output when done.",
             },
             {
                 "name": "verifier",
@@ -112,8 +131,10 @@ BUILTIN_PRESETS: dict[str, dict[str, Any]] = {
                 "workspace": "inherit",
                 "priority": "high",
                 "reasoning": "high",
+                "skills": ["backend-api"],
+                "require_evidence": "code",
                 "depends_on": ["builders"],
-                "brief": "Audit every builder diff, run the full test suite, and check regressions. Post @builders with exact issues or @coordinator [done] when clean.",
+                "brief": "Audit every builder diff, run the full test suite, and check regressions. Post @builders with exact file:line issues or @coordinator [done] when clean.",
             },
         ],
     },
@@ -130,6 +151,8 @@ BUILTIN_PRESETS: dict[str, dict[str, Any]] = {
                 "workspace": "inherit",
                 "priority": "high",
                 "reasoning": "high",
+                "skills": ["security-audit"],
+                "require_evidence": "code",
                 "brief": "Audit authentication, authorization, session handling, and ACL boundaries with file:line evidence. Post @lead-auditor [done] when complete.",
             },
             {
@@ -138,6 +161,8 @@ BUILTIN_PRESETS: dict[str, dict[str, Any]] = {
                 "workspace": "inherit",
                 "priority": "high",
                 "reasoning": "high",
+                "skills": ["security-audit"],
+                "require_evidence": "code",
                 "brief": "Audit input validation, injection risks, secrets handling, and data flow with file:line evidence. Post @lead-auditor [done] when complete.",
             },
             {
@@ -146,6 +171,8 @@ BUILTIN_PRESETS: dict[str, dict[str, Any]] = {
                 "workspace": "inherit",
                 "priority": "normal",
                 "reasoning": "high",
+                "skills": ["security-audit"],
+                "require_evidence": "code",
                 "brief": "Audit dependencies, build/CI scripts, file permissions, and supply-chain risks with file:line evidence. Post @lead-auditor [done] when complete.",
             },
             {
@@ -154,13 +181,15 @@ BUILTIN_PRESETS: dict[str, dict[str, Any]] = {
                 "workspace": "inherit",
                 "priority": "high",
                 "reasoning": "xhigh",
+                "skills": ["security-audit"],
+                "require_evidence": "code",
                 "depends_on": ["sec-auth", "sec-data", "sec-deps"],
                 "brief": "After #audit is revealed, deduplicate and rank all findings by severity with concrete remediation steps. Post @coordinator [done] with the final report.",
             },
         ],
     },
     "fullstack": {
-        "description": "API contract -> parallel frontend & backend worktrees -> QA verifier",
+        "description": "API contract -> parallel frontend (ui-ux) & backend (backend-api) worktrees -> QA verifier",
         "channels": [
             {"name": "backend", "topic": "API and backend logic"},
             {"name": "frontend", "topic": "UI components and client integration"},
@@ -173,6 +202,8 @@ BUILTIN_PRESETS: dict[str, dict[str, Any]] = {
                 "workspace": "inherit",
                 "priority": "high",
                 "reasoning": "high",
+                "skills": ["backend-api"],
+                "require_evidence": "any",
                 "brief": "Define the exact API schema and endpoints in set_kv (`api_contract`). Post @backend-dev @frontend-dev [done] when ready.",
             },
             {
@@ -181,6 +212,8 @@ BUILTIN_PRESETS: dict[str, dict[str, Any]] = {
                 "workspace": "share",
                 "priority": "normal",
                 "reasoning": "medium",
+                "skills": ["backend-api"],
+                "require_evidence": "code",
                 "depends_on": ["api-spec"],
                 "brief": "Implement the backend endpoints per api_contract and verify with tests. Post @qa-verifier [done] when ready.",
             },
@@ -190,8 +223,10 @@ BUILTIN_PRESETS: dict[str, dict[str, Any]] = {
                 "workspace": "share",
                 "priority": "normal",
                 "reasoning": "medium",
+                "skills": ["ui-ux"],
+                "require_evidence": "code",
                 "depends_on": ["api-spec"],
-                "brief": "Implement the frontend views and client calls per api_contract. Post @qa-verifier [done] when ready.",
+                "brief": "Implement the frontend views and client calls per api_contract with clean design tokens and responsive states. Post @qa-verifier [done] when ready.",
             },
             {
                 "name": "qa-verifier",
@@ -199,13 +234,15 @@ BUILTIN_PRESETS: dict[str, dict[str, Any]] = {
                 "workspace": "inherit",
                 "priority": "high",
                 "reasoning": "high",
+                "skills": ["backend-api", "ui-ux"],
+                "require_evidence": "code",
                 "depends_on": ["backend-dev", "frontend-dev"],
-                "brief": "Verify frontend-backend contract compatibility, run tests, and report blockers or @coordinator [done].",
+                "brief": "Verify frontend-backend contract compatibility, UI accessibility, and tests. Post @coordinator [done] when clean.",
             },
         ],
     },
     "deep-research": {
-        "description": "3 blind parallel researchers -> xhigh synthesis report",
+        "description": "3 blind parallel researchers (citation-gated) -> xhigh synthesis report",
         "channels": [
             {"name": "findings", "topic": "blind independent research", "blind": True},
         ],
@@ -216,12 +253,14 @@ BUILTIN_PRESETS: dict[str, dict[str, Any]] = {
                 "workspace": "inherit",
                 "priority": "high",
                 "reasoning": "high",
+                "skills": ["academic-research"],
+                "require_evidence": "research",
                 "tasks": [
-                    "Investigate Angle 1 (architecture & core mechanics) with concrete evidence.",
-                    "Investigate Angle 2 (edge cases, risks & trade-offs) with concrete evidence.",
-                    "Investigate Angle 3 (alternatives, benchmarks & recommendations) with concrete evidence.",
+                    "Investigate Angle 1 (architecture & core mechanics) with verified sources.",
+                    "Investigate Angle 2 (edge cases, risks & trade-offs) with verified sources.",
+                    "Investigate Angle 3 (alternatives, benchmarks & recommendations) with verified sources.",
                 ],
-                "brief": "Conduct independent research without guessing. Cite exact paths/sources and post @synthesizer [done].",
+                "brief": "Conduct independent research without guessing. Cite verified URLs, DOIs, or local file:line paths in `evidence` and post @synthesizer [done].",
             },
             {
                 "name": "synthesizer",
@@ -229,8 +268,71 @@ BUILTIN_PRESETS: dict[str, dict[str, Any]] = {
                 "workspace": "inherit",
                 "priority": "high",
                 "reasoning": "xhigh",
+                "skills": ["academic-research"],
+                "require_evidence": "research",
                 "depends_on": ["researcher"],
-                "brief": "After #findings is revealed, reconcile all perspectives, highlight conflicts/gaps, and post @coordinator [done] with a crisp final brief.",
+                "brief": "After #findings is revealed, reconcile all perspectives, flag conflicts/unverified gaps, and post @coordinator [done] with a crisp final brief.",
+            },
+        ],
+    },
+    "academic-paper": {
+        "description": "3 blind lit/method/critique scouts -> paper drafter -> adversarial xhigh peer reviewer",
+        "channels": [
+            {"name": "lit-review", "topic": "blind literature and methodology verification", "blind": True},
+            {"name": "manuscript", "topic": "section drafting and peer review"},
+        ],
+        "workers": [
+            {
+                "name": "lit-mapper",
+                "channels": ["lit-review"],
+                "workspace": "inherit",
+                "priority": "high",
+                "reasoning": "high",
+                "skills": ["academic-research"],
+                "require_evidence": "research",
+                "brief": "Map primary literature, verified DOIs/arXiv/URLs, and research gaps into set_kv (`lit_map`). Post @paper-drafter [done].",
+            },
+            {
+                "name": "method-analyst",
+                "channels": ["lit-review"],
+                "workspace": "inherit",
+                "priority": "high",
+                "reasoning": "high",
+                "skills": ["academic-research"],
+                "require_evidence": "research",
+                "brief": "Design rigorous methodology, baselines, metrics, and threats to validity into set_kv (`method_spec`). Post @paper-drafter [done].",
+            },
+            {
+                "name": "critique-scout",
+                "channels": ["lit-review"],
+                "workspace": "inherit",
+                "priority": "normal",
+                "reasoning": "high",
+                "skills": ["academic-research"],
+                "require_evidence": "research",
+                "brief": "Identify likely reviewer objections, confounders, and citation pitfalls into set_kv (`critique_checklist`). Post @paper-drafter [done].",
+            },
+            {
+                "name": "paper-drafter",
+                "channels": ["lit-review", "manuscript"],
+                "workspace": "share",
+                "priority": "high",
+                "reasoning": "high",
+                "skills": ["academic-research"],
+                "require_evidence": "research",
+                "depends_on": ["lit-mapper", "method-analyst", "critique-scout"],
+                "brief": "After #lit-review is revealed, draft or polish the manuscript preserving LaTeX/citation integrity. Post @peer-reviewer [done].",
+            },
+            {
+                "name": "peer-reviewer",
+                "channels": ["manuscript"],
+                "workspace": "inherit",
+                "priority": "high",
+                "reasoning": "xhigh",
+                "skills": ["academic-research"],
+                "require_evidence": "research",
+                "depends_on": ["paper-drafter"],
+                "brief": "Perform adversarial top-venue peer review verifying every claim and citation. Post @paper-drafter on blockers or @coordinator [done] when ready.",
             },
         ],
     },
@@ -247,6 +349,8 @@ BUILTIN_PRESETS: dict[str, dict[str, Any]] = {
                 "workspace": "inherit",
                 "priority": "high",
                 "reasoning": "medium",
+                "skills": ["backend-api"],
+                "require_evidence": "code",
                 "brief": "Inventory public APIs, CLI flags, and behavior into set_kv (`api_inventory`). Post @docs-writer [done].",
             },
             {
@@ -255,6 +359,7 @@ BUILTIN_PRESETS: dict[str, dict[str, Any]] = {
                 "workspace": "share",
                 "priority": "normal",
                 "reasoning": "medium",
+                "require_evidence": "any",
                 "depends_on": ["code-reader"],
                 "brief": "Write/update documentation and runnable examples from api_inventory. Post @docs-verifier [done].",
             },
@@ -264,6 +369,7 @@ BUILTIN_PRESETS: dict[str, dict[str, Any]] = {
                 "workspace": "inherit",
                 "priority": "high",
                 "reasoning": "high",
+                "require_evidence": "any",
                 "depends_on": ["docs-writer"],
                 "brief": "Verify every documented command, flag, code example, and link against the real codebase. Post @docs-writer on mismatches or @coordinator [done].",
             },
@@ -540,6 +646,8 @@ def ensure_state_defaults(state: dict[str, Any]) -> dict[str, Any]:
     cfg.setdefault("stale_minutes", 20)
     cfg.setdefault("default_model", "default")
     cfg.setdefault("default_reasoning", "auto")
+    cfg.setdefault("default_evidence", "off")
+    cfg.setdefault("skills_dir", "")
     cfg.setdefault("max_pair_exchanges", 8)
     cfg.setdefault("max_identical_failures", 3)
     cfg.setdefault("max_total_turns", 100)
@@ -589,6 +697,9 @@ def ensure_state_defaults(state: dict[str, Any]) -> dict[str, Any]:
         w.setdefault("priority", "normal")
         w.setdefault("depends_on", [])
         w.setdefault("owns", [])
+        w.setdefault("skills", [])
+        w.setdefault("require_evidence", cfg.get("default_evidence", "off"))
+        w.setdefault("activity_log", [])
         w.setdefault("expect_files", [])
         w.setdefault("check_cmd", "")
         w.setdefault("last_error_context", "")
@@ -984,6 +1095,101 @@ def escalate_reasoning(state: dict[str, Any], w: dict[str, Any]) -> tuple[str, s
     nxt = REASONING_LADDER[min(len(REASONING_LADDER) - 1, idx + 1)]
     w["reasoning"] = nxt
     return cur, nxt
+
+
+def _strip_frontmatter(text: str) -> str:
+    s = text.lstrip()
+    if s.startswith("---"):
+        m = re.match(r"^---\r?\n.*?\r?\n---\r?\n?", s, re.DOTALL)
+        if m:
+            return s[m.end() :].strip()
+    return text.strip()
+
+
+def discover_skills(state: dict[str, Any] | None = None, extra_dir: str = "") -> dict[str, tuple[Path, str]]:
+    """Discover built-in + project ./skills + external --skills-dir SKILL.md files (Claude/Agent Skills format)."""
+    found: dict[str, tuple[Path, str]] = {}
+    roots: list[tuple[Path, str]] = [(BUILTIN_SKILLS_DIR, "built-in"), (Path.cwd() / "skills", "project")]
+    cfg_dir = str((state or {}).get("config", {}).get("skills_dir") or "").strip()
+    if cfg_dir:
+        roots.append((Path(cfg_dir), "skills-dir"))
+    if extra_dir:
+        roots.append((Path(extra_dir), "skills-dir"))
+
+    for root, origin in roots:
+        if not root.exists() or not root.is_dir():
+            continue
+        for entry in sorted(root.iterdir()):
+            if entry.is_dir():
+                sm = entry / "SKILL.md"
+                if sm.exists() and sm.is_file():
+                    found[entry.name.lower()] = (sm, origin)
+            elif entry.is_file() and entry.suffix.lower() == ".md" and entry.name.lower() != "readme.md":
+                found[entry.stem.lower()] = (entry, origin)
+    return found
+
+
+def resolve_skill_file(skill_ref: str, state: dict[str, Any], extra_dir: str = "") -> tuple[str, Path]:
+    """Resolve a skill name or explicit path to (label, SKILL.md Path)."""
+    ref = skill_ref.strip()
+    p = Path(ref)
+    if p.exists():
+        if p.is_dir() and (p / "SKILL.md").exists():
+            return p.name, p / "SKILL.md"
+        if p.is_file():
+            return p.parent.name if p.name.upper() == "SKILL.MD" else p.stem, p
+    catalog = discover_skills(state, extra_dir=extra_dir)
+    key = ref.lower()
+    if key in catalog:
+        return key, catalog[key][0]
+    avail = ", ".join(sorted(catalog.keys())) or "(none)"
+    die(f"Unknown skill '{skill_ref}'. Available skills: {avail}. Pass a path or set --skills-dir.")
+    return key, p
+
+
+def render_worker_skills_block(state: dict[str, Any], w: dict[str, Any], max_chars_each: int = 2400) -> str:
+    skills = w.get("skills") or []
+    if not skills:
+        return "(No specialist skills mounted — follow your brief and standard worker rules.)"
+    sections: list[str] = []
+    for ref in skills:
+        label, path = resolve_skill_file(ref, state)
+        body = _strip_frontmatter(path.read_text(encoding="utf-8", errors="replace"))
+        if len(body) > max_chars_each:
+            body = body[:max_chars_each] + "\n...[truncated; read full file at " + str(path) + "]"
+        sections.append(f"--- Skill: {label} ({path.name}) ---\n{body}")
+    return "\n\n".join(sections)
+
+
+def validate_evidence_gate(mode: str, text: str, evidence_items: list[str]) -> tuple[bool, list[str], str]:
+    """Enforce anti-hallucination evidence/citation gate on [done] posts."""
+    clean_items = [str(x).strip() for x in evidence_items if str(x).strip()]
+    if mode == "off" or not mode:
+        return True, clean_items, "Evidence gate off."
+
+    for item in clean_items:
+        if FAKE_EVIDENCE_RE.search(item):
+            return False, clean_items, f"Placeholder/fabricated evidence rejected: '{item}'. Provide real verified sources."
+
+    combined = "\n".join(clean_items + [text or ""])
+    if mode == "code":
+        if CODE_EVIDENCE_RE.search(combined):
+            return True, clean_items, "Code evidence verified."
+        return False, clean_items, "Evidence gate (code) requires verified `file:line` references or real test output in `evidence` or `text`."
+
+    if mode == "research":
+        if FAKE_EVIDENCE_RE.search(combined) and not clean_items:
+            return False, clean_items, "Placeholder URL/DOI rejected in research output."
+        if RESEARCH_EVIDENCE_RE.search(combined):
+            return True, clean_items, "Research citation/evidence verified."
+        return False, clean_items, "Evidence gate (research) requires verifiable URLs (`https://...`), DOIs (`doi:10...`), `arXiv:...`, or `file:line` citations."
+
+    if mode == "any":
+        if clean_items or CODE_EVIDENCE_RE.search(combined) or RESEARCH_EVIDENCE_RE.search(combined):
+            return True, clean_items, "Evidence verified."
+        return False, clean_items, "Evidence gate (any) requires non-empty `evidence` array or concrete `file:line` / URL / DOI citations."
+
+    return True, clean_items, "Evidence verified."
 
 
 def run_done_postconditions(w: dict[str, Any]) -> tuple[bool, str]:
@@ -1663,6 +1869,8 @@ def add_single_worker(
     priority: str = "normal",
     depends_on: list[str] | None = None,
     owns: list[str] | None = None,
+    skills: list[str] | None = None,
+    require_evidence: str = "",
     expect_files: list[str] | None = None,
     check_cmd: str = "",
     allow_mentions: list[str] | None = None,
@@ -1680,6 +1888,13 @@ def add_single_worker(
     chosen_reasoning = (reasoning or "").strip().lower() or state["config"].get("default_reasoning", "auto")
     if chosen_reasoning not in VALID_REASONING:
         die(f"Invalid reasoning level '{chosen_reasoning}'. Choose from: {VALID_REASONING}")
+    chosen_evidence = (require_evidence or "").strip().lower() or state["config"].get("default_evidence", "off")
+    if chosen_evidence not in VALID_EVIDENCE_MODES:
+        die(f"Invalid --require-evidence mode '{chosen_evidence}'. Choose from: {VALID_EVIDENCE_MODES}")
+
+    norm_skills = [s.strip() for s in (skills or []) if s.strip()]
+    for sref in norm_skills:
+        resolve_skill_file(sref, state)
 
     norm_owns = [normalize_rel_path(p) for p in (owns or []) if normalize_rel_path(p)]
     own_conflicts = check_ownership_conflicts(state, name, norm_owns)
@@ -1733,6 +1948,9 @@ def add_single_worker(
         "priority": priority,
         "depends_on": deps,
         "owns": norm_owns,
+        "skills": norm_skills,
+        "require_evidence": chosen_evidence,
+        "activity_log": [],
         "expect_files": norm_expect,
         "check_cmd": (check_cmd or "").strip(),
         "last_error_context": "",
@@ -1930,6 +2148,8 @@ def cmd_init(args: argparse.Namespace) -> None:
                 "stale_minutes": args.stale_minutes,
                 "default_model": args.default_model,
                 "default_reasoning": args.default_reasoning,
+                "default_evidence": args.default_evidence,
+                "skills_dir": args.skills_dir,
                 "max_pair_exchanges": args.max_pair_exchanges,
                 "max_identical_failures": args.max_identical_failures,
                 "max_total_turns": args.max_total_turns,
@@ -2185,6 +2405,8 @@ def _spawn_workers_spec(
     priority: str = "normal",
     depends_on: list[str] | None = None,
     owns: list[str] | None = None,
+    skills: list[str] | None = None,
+    require_evidence: str = "",
     expect_files: list[str] | None = None,
     check_cmd: str = "",
     allow_mentions: list[str] | None = None,
@@ -2210,7 +2432,8 @@ def _spawn_workers_spec(
             add_single_worker(
                 run_dir, state, wname, full_brief, channels, workspace, fork_from, actor, mentions_only,
                 model=model, reasoning=reasoning, priority=priority, depends_on=depends_on,
-                owns=owns, expect_files=expect_files, check_cmd=check_cmd, allow_mentions=allow_mentions,
+                owns=owns, skills=skills, require_evidence=require_evidence,
+                expect_files=expect_files, check_cmd=check_cmd, allow_mentions=allow_mentions,
             )
             created.append(wname)
         state["groups"][name] = list(created)
@@ -2231,7 +2454,8 @@ def _spawn_workers_spec(
             add_single_worker(
                 run_dir, state, wname, brief, channels, workspace, fork_from, actor, mentions_only,
                 model=model, reasoning=reasoning, priority=priority, depends_on=depends_on,
-                owns=owns, expect_files=expect_files, check_cmd=check_cmd, allow_mentions=allow_mentions,
+                owns=owns, skills=skills, require_evidence=require_evidence,
+                expect_files=expect_files, check_cmd=check_cmd, allow_mentions=allow_mentions,
             )
             created.append(wname)
         state["groups"][name] = list(created)
@@ -2239,7 +2463,8 @@ def _spawn_workers_spec(
         add_single_worker(
             run_dir, state, name, brief, channels, workspace, fork_from, actor, mentions_only,
             model=model, reasoning=reasoning, priority=priority, depends_on=depends_on,
-            owns=owns, expect_files=expect_files, check_cmd=check_cmd, allow_mentions=allow_mentions,
+            owns=owns, skills=skills, require_evidence=require_evidence,
+            expect_files=expect_files, check_cmd=check_cmd, allow_mentions=allow_mentions,
         )
         created.append(name)
     return created
@@ -2252,6 +2477,7 @@ def cmd_add(args: argparse.Namespace) -> None:
         channels = [c.strip() for c in (args.channels or "").split(",") if c.strip()]
         depends_on = [d.strip() for d in (args.depends_on or "").split(",") if d.strip()]
         owns = [o.strip() for o in (args.owns or "").split(",") if o.strip()]
+        skills = [s.strip() for s in (args.skills or "").split(",") if s.strip()]
         expect_files = [e.strip() for e in (args.expect_files or "").split(",") if e.strip()]
         allow_mentions = [a.strip() for a in args.allow_mentions.split(",") if a.strip()] if args.allow_mentions else None
         actor = args.by or "coordinator"
@@ -2265,7 +2491,8 @@ def cmd_add(args: argparse.Namespace) -> None:
             run_dir, state, args.name, args.brief, channels, args.workspace,
             args.fork or "", actor, mentions_only,
             model=args.model or "", reasoning=args.reasoning or "", priority=args.priority,
-            depends_on=depends_on, owns=owns, expect_files=expect_files, check_cmd=args.check_cmd or "",
+            depends_on=depends_on, owns=owns, skills=skills, require_evidence=args.require_evidence or "",
+            expect_files=expect_files, check_cmd=args.check_cmd or "",
             allow_mentions=allow_mentions, n=args.n, tasks=args.tasks,
         )
         save_state(run_dir, state)
@@ -2353,6 +2580,9 @@ def cmd_batch_add(args: argparse.Namespace) -> None:
             w_owns = item.get("owns") or []
             if isinstance(w_owns, str):
                 w_owns = [o.strip() for o in w_owns.split(",") if o.strip()]
+            w_skills = item.get("skills") or []
+            if isinstance(w_skills, str):
+                w_skills = [s.strip() for s in w_skills.split(",") if s.strip()]
             w_expect = item.get("expect_files") or []
             if isinstance(w_expect, str):
                 w_expect = [e.strip() for e in w_expect.split(",") if e.strip()]
@@ -2370,6 +2600,8 @@ def cmd_batch_add(args: argparse.Namespace) -> None:
                 priority=str(item.get("priority") or "normal"),
                 depends_on=w_deps,
                 owns=w_owns,
+                skills=w_skills,
+                require_evidence=str(item.get("require_evidence") or ""),
                 expect_files=w_expect,
                 check_cmd=str(item.get("check_cmd") or ""),
                 allow_mentions=w_acl,
@@ -3191,6 +3423,9 @@ def cmd_prompts(args: argparse.Namespace) -> None:
             eff_reasoning = resolve_reasoning(state, w)
             reasoning_block = REASONING_PROTOCOLS[eff_reasoning]
             owns_line = ", ".join(w.get("owns") or []) or "(unrestricted — follow your brief)"
+            skills_line = ", ".join(w.get("skills") or []) or "(none)"
+            skills_block = render_worker_skills_block(state, w)
+            ev_mode = w.get("require_evidence", "off")
             err_ctx = str(w.get("last_error_context") or "").strip()
             retry_block = (
                 f"Attempt #{attempt} (RETRY — previous attempt failed; fix this exact issue):\n{err_ctx}"
@@ -3209,6 +3444,9 @@ def cmd_prompts(args: argparse.Namespace) -> None:
                     "reasoning_block": reasoning_block,
                     "lease_id": lease_id,
                     "owns_line": owns_line,
+                    "skills_line": skills_line,
+                    "skills_block": skills_block,
+                    "evidence_mode": ev_mode,
                     "retry_block": retry_block,
                     "channels_line": ", ".join("#" + c for c in w.get("channels", ["main"])),
                     "default_channel": w.get("default_channel", "main"),
@@ -3496,39 +3734,85 @@ def cmd_collect(args: argparse.Namespace) -> None:
                     notes.append(f"{agent} killed helper `{kname}`{' (forced)' if kforce else ''}")
                     append_audit(run_dir, "kill_helper", agent, {"helper": kname, "force": kforce, "reason": kreason})
 
-            # 5. Post worker message to board (enforce executable [done] postconditions first!)
+            # 5. Post worker message to board (enforce executable [done] postconditions & evidence/citation gate!)
             text = str(data.get("text") or "").strip()
             ch = str(data.get("channel") or (w["default_channel"] if w else "main")).strip().lstrip("#")
+            steps_list = [str(s).strip() for s in (data.get("steps") or []) if str(s).strip()]
+            raw_evidence = data.get("evidence") or []
+            if isinstance(raw_evidence, str):
+                raw_evidence = [raw_evidence]
+            evidence_list = [str(e).strip() for e in raw_evidence if str(e).strip()]
             postcond_failed = False
-            if text and w and is_done_message(text) and (w.get("expect_files") or w.get("check_cmd")):
-                pc_ok, pc_msg = run_done_postconditions(w)
-                if not pc_ok:
+
+            if text and w and is_done_message(text):
+                # 5a. Evidence / anti-hallucination gate
+                ev_mode = w.get("require_evidence", "off")
+                ev_ok, clean_ev, ev_msg = validate_evidence_gate(ev_mode, text, evidence_list)
+                if not ev_ok:
                     postcond_failed = True
                     old_r, new_r = escalate_reasoning(state, w)
                     esc = f" (reasoning escalated {old_r}->{new_r})" if new_r != old_r else ""
-                    w["last_error_context"] = f"Executable [done] postcondition failed: {pc_msg}{esc}"
+                    w["last_error_context"] = f"Anti-hallucination evidence gate failed: {ev_msg}{esc}"
                     w["pending_retry"] = {"turn": int(job.get("turn", w.get("turns_run", 1))), "attempt": int(job.get("attempt", 1)) + 1}
                     w["last_read_seq"] = int(job.get("prev_last_read_seq", 0))
-                    record_failure_signature(state, agent, f"postcondition:{pc_msg[:80]}")
+                    record_failure_signature(state, agent, f"evidence_gate:{ev_msg[:80]}")
                     post_to_board(
                         run_dir,
                         state,
                         "coordinator",
-                        f"@{agent} [postcondition-failed] {pc_msg}{esc}. Fix and re-submit.",
+                        f"@{agent} [evidence-gate-failed] {ev_msg}{esc}. Provide real verified citations/evidence and re-submit.",
                         channel=ch if ch in state["channels"] and not state["channels"][ch].get("archived") else "main",
                         _internal_alert=True,
                     )
-                    notes.append(f"POSTCONDITION FAILED for {agent}: {pc_msg}{esc}")
-                    append_audit(run_dir, "postcondition_failed", agent, {"job_id": job_id, "reason": pc_msg[:200], "reasoning": new_r})
+                    notes.append(f"EVIDENCE GATE FAILED for {agent}: {ev_msg}{esc}")
+                    append_audit(run_dir, "evidence_gate_failed", agent, {"job_id": job_id, "mode": ev_mode, "reason": ev_msg[:200], "reasoning": new_r})
+                elif w.get("expect_files") or w.get("check_cmd"):
+                    # 5b. Executable file & command postconditions
+                    pc_ok, pc_msg = run_done_postconditions(w)
+                    if not pc_ok:
+                        postcond_failed = True
+                        old_r, new_r = escalate_reasoning(state, w)
+                        esc = f" (reasoning escalated {old_r}->{new_r})" if new_r != old_r else ""
+                        w["last_error_context"] = f"Executable [done] postcondition failed: {pc_msg}{esc}"
+                        w["pending_retry"] = {"turn": int(job.get("turn", w.get("turns_run", 1))), "attempt": int(job.get("attempt", 1)) + 1}
+                        w["last_read_seq"] = int(job.get("prev_last_read_seq", 0))
+                        record_failure_signature(state, agent, f"postcondition:{pc_msg[:80]}")
+                        post_to_board(
+                            run_dir,
+                            state,
+                            "coordinator",
+                            f"@{agent} [postcondition-failed] {pc_msg}{esc}. Fix and re-submit.",
+                            channel=ch if ch in state["channels"] and not state["channels"][ch].get("archived") else "main",
+                            _internal_alert=True,
+                        )
+                        notes.append(f"POSTCONDITION FAILED for {agent}: {pc_msg}{esc}")
+                        append_audit(run_dir, "postcondition_failed", agent, {"job_id": job_id, "reason": pc_msg[:200], "reasoning": new_r})
 
+            posted_seq = 0
             if text and not postcond_failed:
                 if ch not in state["channels"] or state["channels"][ch].get("archived"):
                     ch = "main"
                 text = re.sub(r"(?<![a-zA-Z0-9._-])@#main\b", "@all", text)
                 entry = post_to_board(run_dir, state, agent, text, channel=ch)
+                posted_seq = entry["seq"]
                 if w:
                     w["last_error_context"] = ""
                 notes.append(f"#{entry['seq']} [#{ch}] {agent}{' [done]' if entry['is_done'] else ''}")
+
+            if w:
+                ws_ch = inspect_workspace_changes(w)
+                w.setdefault("activity_log", []).append({
+                    "ts": now_iso(),
+                    "job_id": job_id,
+                    "turn": int(job.get("turn", 1)),
+                    "attempt": int(job.get("attempt", 1)),
+                    "seq": posted_seq,
+                    "status": "rejected" if postcond_failed else "ok",
+                    "steps": steps_list[:20],
+                    "evidence": evidence_list[:20],
+                    "changed_files": ws_ch.get("status_short", ""),
+                    "summary": text[:240],
+                })
 
             if w and w["state"] != "killed":
                 w["state"] = "waiting"
@@ -3643,6 +3927,23 @@ def cmd_plan(args: argparse.Namespace) -> None:
     print(f"Saved {plan_path}")
 
 
+def cmd_skills(args: argparse.Namespace) -> None:
+    """List built-in and external SKILL.md files available for --skills mounting."""
+    state: dict[str, Any] | None = None
+    try:
+        rd = get_run_dir(args.run)
+        state = load_state(rd)
+    except SystemExit:
+        state = None
+    catalog = discover_skills(state, extra_dir=args.skills_dir or "")
+    if not catalog:
+        print("No skills found.")
+        return
+    print(f"Available specialist skills ({len(catalog)}):")
+    for sname, (spath, origin) in sorted(catalog.items()):
+        print(f"  - {sname:<20} [{origin:<10}] {spath}")
+
+
 def cmd_claim(args: argparse.Namespace) -> None:
     """Attach or update hard file-ownership paths (--owns) for a live worker."""
     run_dir = get_run_dir(args.run)
@@ -3717,6 +4018,8 @@ def cmd_preset(args: argparse.Namespace) -> None:
                 reasoning=item.get("reasoning", ""),
                 priority=item.get("priority", "normal"),
                 depends_on=item.get("depends_on", []),
+                skills=item.get("skills", []),
+                require_evidence=item.get("require_evidence", ""),
                 n=int(item.get("n", 1)),
                 tasks=item.get("tasks"),
             )
@@ -3727,14 +4030,13 @@ def cmd_preset(args: argparse.Namespace) -> None:
 
 
 def _render_html_dashboard(run_dir: Path, state: dict[str, Any], plan: dict[str, Any]) -> str:
-    """Render zero-dependency standalone dark-mode OVERVIEW.html with SVG DAG, worker cards, filterable board, and audit badge."""
+    """Render zero-dependency standalone dark-mode OVERVIEW.html with clickable Subagent Inspector Drawer & auto-refresh."""
     goal = plan.get("goal", {})
     g_title = goal.get("title") or state["title"]
     g_line = goal.get("line") or "Active multi-agent swarm."
     audit_ok, audit_cnt, audit_msg = verify_audit_ledger(run_dir)
-    tag, mon_msg = run_monitor_diagnosis(state)
+    tag, _ = run_monitor_diagnosis(state)
 
-    # Build simple layered SVG DAG for roster nodes
     nodes = list(state["roster"].values())
     node_pos: dict[str, tuple[int, int]] = {}
     layers: dict[int, list[dict[str, Any]]] = {}
@@ -3755,7 +4057,6 @@ def _render_html_dashboard(run_dir: Path, state: dict[str, Any], plan: dict[str,
             node_pos[w["name"]] = (x, y)
             max_y = max(max_y, y + 72)
 
-    # Draw edges first
     for w in nodes:
         tx, ty = node_pos[w["name"]]
         for dep in w.get("depends_on") or []:
@@ -3768,35 +4069,62 @@ def _render_html_dashboard(run_dir: Path, state: dict[str, Any], plan: dict[str,
                         f'stroke="#38bdf8" stroke-width="1.8" stroke-opacity="0.65" />'
                     )
 
-    state_colors = {
-        "working": "#38bdf8",
-        "waiting": "#a78bfa",
-        "stopped": "#fbbf24",
-        "killed": "#64748b",
-    }
+    state_colors = {"working": "#38bdf8", "waiting": "#a78bfa", "stopped": "#fbbf24", "killed": "#64748b"}
+    inspector_data: dict[str, Any] = {}
+    worker_cards: list[str] = []
+
     for w in nodes:
-        x, y = node_pos[w["name"]]
+        name = w["name"]
+        x, y = node_pos[name]
         stroke = "#22c55e" if w.get("done") else state_colors.get(w["state"], "#94a3b8")
         badge = "DONE" if w.get("done") else w["state"].upper()
+        js_name = json.dumps(name)
         svg_parts.append(
-            f'<g><rect x="{x}" y="{y}" width="180" height="52" rx="10" fill="#111827" stroke="{stroke}" stroke-width="2" />'
-            f'<text x="{x + 12}" y="{y + 22}" fill="#f8fafc" font-size="13" font-weight="600">{html_lib.escape(w["name"])}</text>'
+            f'<g style="cursor:pointer" onclick=\'openInspector({js_name})\'>'
+            f'<rect x="{x}" y="{y}" width="180" height="52" rx="10" fill="#111827" stroke="{stroke}" stroke-width="2" />'
+            f'<text x="{x + 12}" y="{y + 22}" fill="#f8fafc" font-size="13" font-weight="600">{html_lib.escape(name)}</text>'
             f'<text x="{x + 12}" y="{y + 40}" fill="#94a3b8" font-size="11">{html_lib.escape(badge)} · {html_lib.escape(resolve_reasoning(state, w))}</text></g>'
         )
-    svg_w = max(560, (max(layers.keys()) + 1) * 260 + 40) if layers else 560
-    dag_svg = f'<svg width="100%" viewBox="0 0 {svg_w} {max_y}" xmlns="http://www.w3.org/2000/svg">{"".join(svg_parts)}</svg>'
 
-    worker_cards = []
-    for name, w in state["roster"].items():
         owns_str = ", ".join(w.get("owns") or []) or "unrestricted"
+        skills_str = ", ".join(w.get("skills") or []) or "none"
         deps_str = ", ".join(w.get("depends_on") or []) or "none"
         status_cls = "done" if w.get("done") else w["state"]
         worker_cards.append(
-            f'<div class="card"><div class="row"><strong>{html_lib.escape(name)}</strong>'
+            f'<div class="card clickable" onclick=\'openInspector({js_name})\'><div class="row"><strong>{html_lib.escape(name)}</strong>'
             f'<span class="pill {status_cls}">{html_lib.escape("DONE" if w.get("done") else w["state"])}</span></div>'
-            f'<div class="meta">model: {html_lib.escape(w.get("model","default"))} · reasoning: {html_lib.escape(resolve_reasoning(state, w))} · ws: {html_lib.escape(w.get("workspace_type","inherit"))}</div>'
-            f'<div class="meta">owns: <code>{html_lib.escape(owns_str)}</code> · deps: {html_lib.escape(deps_str)}</div></div>'
+            f'<div class="meta">model: {html_lib.escape(w.get("model","default"))} · reasoning: {html_lib.escape(resolve_reasoning(state, w))} · evidence: {html_lib.escape(w.get("require_evidence","off"))}</div>'
+            f'<div class="meta">skills: <code>{html_lib.escape(skills_str)}</code> · owns: <code>{html_lib.escape(owns_str)}</code></div>'
+            f'<div class="meta">deps: {html_lib.escape(deps_str)} · <em>Click to inspect activity</em></div></div>'
         )
+
+        ws_ch = inspect_workspace_changes(w)
+        related_posts = [
+            {"seq": p["seq"], "channel": p["channel"], "from": p["from"], "ts": p["ts"], "text": p["text"]}
+            for p in state["board"]
+            if p["from"] == name or name in p.get("direct_mentions", [])
+        ][-25:]
+        inspector_data[name] = {
+            "name": name,
+            "state": "done" if w.get("done") else w["state"],
+            "model": w.get("model", "default"),
+            "reasoning": resolve_reasoning(state, w),
+            "lease_id": w.get("active_lease_id") or "-",
+            "workspace": f"{w.get('workspace_type','inherit')} ({w.get('working_dir','')})",
+            "skills": w.get("skills") or [],
+            "owns": w.get("owns") or [],
+            "require_evidence": w.get("require_evidence", "off"),
+            "depends_on": w.get("depends_on") or [],
+            "brief": w.get("brief", ""),
+            "landed_commit": w.get("landed_commit", ""),
+            "git_status": ws_ch.get("status_short", ""),
+            "git_log": ws_ch.get("log_short", ""),
+            "activity_log": w.get("activity_log") or [],
+            "posts": related_posts,
+        }
+
+    svg_w = max(560, (max(layers.keys()) + 1) * 260 + 40) if layers else 560
+    dag_svg = f'<svg width="100%" viewBox="0 0 {svg_w} {max_y}" xmlns="http://www.w3.org/2000/svg">{"".join(svg_parts)}</svg>'
 
     board_rows = []
     for p in reversed(state["board"][-100:]):
@@ -3818,6 +4146,7 @@ def _render_html_dashboard(run_dir: Path, state: dict[str, Any], plan: dict[str,
 
     audit_cls = "done" if audit_ok else "error"
     audit_label = f"SHA-256 VERIFIED ({audit_cnt})" if audit_ok else f"AUDIT TAMPERED: {audit_msg}"
+    safe_json = json.dumps(inspector_data, ensure_ascii=False).replace("</", "<\\/")
 
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -3825,20 +4154,30 @@ def _render_html_dashboard(run_dir: Path, state: dict[str, Any], plan: dict[str,
 <style>
 body{{margin:0;background:#070b14;color:#e2e8f0;font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;line-height:1.5;padding:24px}}
 .wrap{{max-width:1120px;margin:0 auto}}
+.topbar{{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}}
 h1{{margin:0 0 4px;font-size:24px;color:#f8fafc}} .sub{{color:#94a3b8;margin:0 0 18px}}
 .badges{{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:20px}}
 .pill{{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:#1e293b;color:#cbd5e1}}
 .pill.done{{background:#052e16;color:#4ade80}} .pill.working{{background:#0c4a6e;color:#38bdf8}}
 .pill.waiting{{background:#2e1065;color:#c4b5fd}} .pill.error{{background:#450a0a;color:#f87171}}
+.btn{{background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-radius:8px;padding:6px 12px;font-size:12px;cursor:pointer}}
+.btn.active{{background:#0c4a6e;border-color:#38bdf8;color:#7dd3fc}}
 .panel{{background:#0f172a;border:1px solid #1e293b;border-radius:12px;padding:16px;margin-bottom:18px}}
 .grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}}
-.card{{background:#111827;border:1px solid #1f2937;border-radius:10px;padding:12px}}
+.card{{background:#111827;border:1px solid #1f2937;border-radius:10px;padding:12px;transition:border-color .15s,transform .15s}}
+.card.clickable{{cursor:pointer}} .card.clickable:hover{{border-color:#38bdf8;transform:translateY(-1px)}}
 .row{{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}}
-.meta{{font-size:12px;color:#94a3b8}} code{{background:#1e293b;padding:1px 5px;border-radius:4px;color:#7dd3fc}}
+.meta{{font-size:12px;color:#94a3b8;margin-top:2px}} code{{background:#1e293b;padding:1px 5px;border-radius:4px;color:#7dd3fc}}
 input{{background:#111827;border:1px solid #334155;color:#f8fafc;border-radius:8px;padding:7px 11px;width:280px;margin-bottom:10px}}
 .post{{padding:8px 0;border-bottom:1px solid #1e293b;font-size:13px}} .seq{{color:#38bdf8;font-weight:700}} .ch{{color:#a78bfa}}
+.drawer-bg{{position:fixed;inset:0;background:rgba(2,6,23,.7);display:none;z-index:40}}
+.drawer{{position:fixed;top:0;right:0;bottom:0;width:min(540px,94vw);background:#0b1220;border-left:1px solid #1e293b;padding:20px;overflow-y:auto;display:none;z-index:50}}
+.drawer.open,.drawer-bg.open{{display:block}}
+.sec{{margin-top:16px;padding-top:12px;border-top:1px solid #1e293b}} .sec h3{{margin:0 0 8px;font-size:14px;color:#7dd3fc}}
+pre{{background:#070b14;border:1px solid #1e293b;border-radius:8px;padding:10px;overflow-x:auto;font-size:12px;white-space:pre-wrap}}
 </style></head><body><div class="wrap">
-<h1>{html_lib.escape(g_title)}</h1><p class="sub">{html_lib.escape(g_line)}</p>
+<div class="topbar"><div><h1>{html_lib.escape(g_title)}</h1><p class="sub">{html_lib.escape(g_line)}</p></div>
+<button id="arBtn" class="btn" onclick="toggleRefresh()">Auto-Refresh (5s): OFF</button></div>
 <div class="badges">
   <span class="pill">run: {html_lib.escape(state["run_id"])}</span>
   <span class="pill">v{html_lib.escape(state.get("version", VERSION))}</span>
@@ -3847,12 +4186,49 @@ input{{background:#111827;border:1px solid #334155;color:#f8fafc;border-radius:8
   <span class="pill {audit_cls}">{html_lib.escape(audit_label)}</span>
   <span class="pill">{html_lib.escape("DONE" if state.get("done_posted") else tag)}</span>
 </div>
-<div class="panel"><h2>DAG & Roster Graph</h2>{dag_svg}</div>
+<div class="panel"><h2>DAG & Roster Graph (Click any subagent to inspect)</h2>{dag_svg}</div>
 <div class="panel"><h2>Workers ({len(state["roster"])})</h2><div class="grid">{"".join(worker_cards)}</div></div>
 <div class="panel"><h2>Shared Blackboard (KV) & Screenshots</h2><ul>{kv_items}</ul><h3>Screenshot Timeline</h3><ul>{shot_items}</ul></div>
 <div class="panel"><h2>Message Board</h2><input id="q" placeholder="Filter by worker, channel, or text..." oninput="flt()"><div id="posts">{"".join(board_rows)}</div></div>
-</div><script>
+</div>
+<div id="drawerBg" class="drawer-bg" onclick="closeInspector()"></div>
+<aside id="inspectorDrawer" class="drawer" aria-label="Subagent Inspector"><div class="row"><h2 id="insTitle" style="margin:0">Subagent</h2><button class="btn" onclick="closeInspector()">Close</button></div><div id="insBody"></div></aside>
+<script id="swarm-data" type="application/json">{safe_json}</script>
+<script>
+const SWARM_DATA=JSON.parse(document.getElementById('swarm-data').textContent);
+function esc(s){{return String(s||'').replace(/[&<>\"']/g,c=>({{'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}}[c]));}}
 function flt(){{var q=document.getElementById('q').value.toLowerCase();document.querySelectorAll('.post').forEach(function(el){{el.style.display=(!q||el.dataset.text.includes(q)||el.dataset.ch.includes(q))?'block':'none';}});}}
+function openInspector(name){{
+  const w=SWARM_DATA[name]; if(!w)return;
+  document.getElementById('insTitle').textContent=w.name;
+  let h='<div class="badges"><span class="pill '+esc(w.state)+'">'+esc(w.state.toUpperCase())+'</span><span class="pill">model: '+esc(w.model)+'</span><span class="pill">reasoning: '+esc(w.reasoning)+'</span><span class="pill">evidence: '+esc(w.require_evidence)+'</span></div>';
+  h+='<div class="meta">Lease: <code>'+esc(w.lease_id)+'</code> · Workspace: <code>'+esc(w.workspace)+'</code></div>';
+  h+='<div class="meta">Skills: <code>'+esc((w.skills||[]).join(', ')||'none')+'</code> · Owns: <code>'+esc((w.owns||[]).join(', ')||'unrestricted')+'</code></div>';
+  h+='<div class="sec"><h3>Original Brief</h3><pre>'+esc(w.brief)+'</pre></div>';
+  if(w.git_status||w.git_log){{h+='<div class="sec"><h3>Workspace Changes</h3><pre>'+esc((w.git_log?w.git_log+'\\n':'')+(w.git_status||''))+'</pre></div>';}}
+  h+='<div class="sec"><h3>Activity Log & Evidence ('+(w.activity_log||[]).length+')</h3>';
+  if(!(w.activity_log||[]).length){{h+='<div class="meta">No recorded turns yet.</div>';}}else{{
+    w.activity_log.slice().reverse().forEach(function(a){{
+      h+='<div class="card" style="margin-bottom:8px"><div class="row"><strong>'+esc(a.job_id)+' (#'+esc(a.seq||'-')+')</strong><span class="pill '+(a.status==='ok'?'done':'error')+'">'+esc(a.status)+'</span></div>';
+      if(a.steps&&a.steps.length){{h+='<div class="meta"><strong>Steps:</strong><ul>'+a.steps.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ul></div>';}}
+      if(a.evidence&&a.evidence.length){{h+='<div class="meta"><strong>Evidence:</strong><ul>'+a.evidence.map(e=>'<li><code>'+esc(e)+'</code></li>').join('')+'</ul></div>';}}
+      h+='<div class="meta">'+esc(a.summary)+'</div></div>';
+    }});
+  }}
+  h+='</div><div class="sec"><h3>Board Posts ('+(w.posts||[]).length+')</h3>';
+  (w.posts||[]).slice().reverse().forEach(function(p){{h+='<div class="post"><span class="seq">#'+esc(p.seq)+'</span> <span class="ch">#'+esc(p.channel)+'</span> <strong>'+esc(p.from)+'</strong>: '+esc(p.text)+'</div>';}});
+  h+='</div>';
+  document.getElementById('insBody').innerHTML=h;
+  document.getElementById('drawerBg').classList.add('open');
+  document.getElementById('inspectorDrawer').classList.add('open');
+}}
+function closeInspector(){{document.getElementById('drawerBg').classList.remove('open');document.getElementById('inspectorDrawer').classList.remove('open');}}
+let arTimer=null;
+function toggleRefresh(){{
+  const b=document.getElementById('arBtn');
+  if(arTimer){{clearInterval(arTimer);arTimer=null;b.textContent='Auto-Refresh (5s): OFF';b.classList.remove('active');}}
+  else{{arTimer=setInterval(()=>location.reload(),5000);b.textContent='Auto-Refresh (5s): ON';b.classList.add('active');}}
+}}
 </script></body></html>
 """
 
@@ -4004,6 +4380,8 @@ def build_parser() -> argparse.ArgumentParser:
     pi.add_argument("--stale-minutes", type=int, default=20)
     pi.add_argument("--default-model", default="default")
     pi.add_argument("--default-reasoning", default="auto", choices=VALID_REASONING)
+    pi.add_argument("--default-evidence", default="off", choices=VALID_EVIDENCE_MODES)
+    pi.add_argument("--skills-dir", default="", help="Optional external directory of Claude/Agent SKILL.md files")
     pi.add_argument("--max-pair-exchanges", type=int, default=8)
     pi.add_argument("--max-identical-failures", type=int, default=3)
     pi.add_argument("--max-total-turns", type=int, default=100)
@@ -4053,11 +4431,18 @@ def build_parser() -> argparse.ArgumentParser:
     pa.add_argument("--priority", default="normal", choices=VALID_PRIORITIES)
     pa.add_argument("--depends-on", default="")
     pa.add_argument("--owns", default="", help="Comma-separated file/dir paths owned by this worker (enforced on add & land)")
+    pa.add_argument("--skills", default="", help="Comma-separated specialist skill names or SKILL.md paths to mount on this worker")
+    pa.add_argument("--require-evidence", default="", choices=("",) + VALID_EVIDENCE_MODES, help="Anti-hallucination evidence/citation gate mode")
     pa.add_argument("--expect-files", default="", help="Comma-separated files that must exist and be non-empty on [done]")
     pa.add_argument("--check-cmd", default="", help="Shell command that must exit 0 before [done] is accepted")
     pa.add_argument("--allow-mentions", default="", help="Comma-separated mention ACL (optional)")
     pa.add_argument("--by", default="coordinator")
     pa.add_argument("--all-posts", action="store_true")
+
+    psk = sub.add_parser("skills", help="List built-in and external SKILL.md files available for --skills")
+    psk.add_argument("op", choices=("list",))
+    psk.add_argument("--run", default=None)
+    psk.add_argument("--skills-dir", default="")
 
     pclm = sub.add_parser("claim", help="Claim hard file-ownership paths (--owns) for a worker")
     pclm.add_argument("--run", default=None)
@@ -4237,6 +4622,7 @@ def main(argv: list[str] | None = None) -> None:
         "model": cmd_model,
         "reasoning": cmd_reasoning,
         "add": cmd_add,
+        "skills": cmd_skills,
         "claim": cmd_claim,
         "preset": cmd_preset,
         "batch-add": cmd_batch_add,
