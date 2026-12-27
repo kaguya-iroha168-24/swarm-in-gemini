@@ -1,0 +1,43 @@
+{
+  "channels": [
+    {
+      "name": "docs",
+      "topic": "Documentation authoring"
+    },
+    {
+      "name": "qa",
+      "topic": "Documentation accuracy, examples, and links"
+    }
+  ],
+  "workers": [
+    {
+      "name": "code-reader",
+      "channels": ["docs"],
+      "workspace": "inherit",
+      "priority": "high",
+      "reasoning": "medium",
+      "require_evidence": "code",
+      "brief": "Inspect the code for the documentation task. Record public APIs, CLI flags, and observed behavior with file:line references in the Shared Blackboard (`api_inventory`). Post @docs-writer [done] when the inventory is ready."
+    },
+    {
+      "name": "docs-writer",
+      "channels": ["docs"],
+      "workspace": "share",
+      "priority": "normal",
+      "reasoning": "medium",
+      "require_evidence": "any",
+      "depends_on": ["code-reader"],
+      "brief": "Use api_inventory to write or update documentation and runnable examples in your worktree. Post @docs-verifier [done] with your worktree path and the list of changed files when ready for review."
+    },
+    {
+      "name": "docs-verifier",
+      "channels": ["docs", "qa"],
+      "workspace": "inherit",
+      "priority": "high",
+      "reasoning": "high",
+      "require_evidence": "any",
+      "depends_on": ["docs-writer"],
+      "brief": "Review the docs-writer worktree against the code. Run the code examples and documented commands, and verify that links and anchors resolve. Report exact mismatches to @docs-writer, or post @coordinator [done] with the check results when the review passes."
+    }
+  ]
+}
